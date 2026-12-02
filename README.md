@@ -361,6 +361,10 @@ iOS 上不要在 Clash 里跑 overlay：Apple 平台的 mihomo 由 `cmd/build_li
 iPhone 要访问 overlay，用 relay 上的 EasyTier **vpn-portal**（WireGuard 门户）配合标准
 WireGuard 客户端；门户客户端是 relay 的虚拟 peer，与 `network_secret` 无关。
 
+iOS 同一时间只允许一个 NetworkExtension，Clash 与 WireGuard App 抢同一个 VPN 槽位，
+只能手动切换；切换期间另一侧不可用。开着 Clash 时 `10.126.126.0/24` 会命中 `private-ip` →
+`DIRECT` 而直连失败，这是预期行为，不是配置错误。
+
 ---
 
 ## 🛠️ 工具脚本
