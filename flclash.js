@@ -262,7 +262,7 @@ function main(config) {
     "network-secret": EASYTIER_NETWORK_SECRET,
     ipv4: "10.126.126.3/24",
     dhcp: false,
-    peers: ["tcp://103.184.47.32:11010"],
+    peers: ["tcp://et.020100.xyz:11010"],
     "no-listener": true,
     udp: true,
     "ip-version": "ipv4"
