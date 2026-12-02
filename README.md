@@ -331,6 +331,35 @@ nightly（LiveContainer 3.8.0 + SideStore 0.6.4 存在 loopback 续签回归，�
 > 限于 iOS 侧客户端（如 ClashMi）直接消费脚本 tun 段的场景，
 > Android 端需自行确认 VPN 路由设置。
 
+### EasyTier overlay 与 iOS 变体
+
+`flclash.js` 的 overlay 出口默认是原生 `type: easytier` 出站，只有 **macOS** 能跑。
+Apple 平台的 mihomo 由 `cmd/build_libbox/main.go` 统一构建，非 macOS 目标带
+`no_easytier`（`notMacosTags = "with_low_memory,no_easytier"`），
+`adapter/outbound/easytier_stub.go` 把 `EasyTier` 实现成 `struct{ *Reject }`——
+节点还在、连接被拒。任何 iOS 客户端（Clash / FlClash / ClashMi）都一样。
+
+iOS 侧的通道是 relay 上的 **EasyTier vpn-portal**（标准 WireGuard 门户）：
+
+```toml
+[vpn_portal_config]
+wireguard_listen = "0.0.0.0:11013"
+wireguard_private_key = "<openssl rand -base64 32>"
+
+[[vpn_portal_config.clients]]
+name = "iphone"
+virtual_ip = "10.126.126.4/24"
+```
+
+前提：**relay 必须是该 overlay 网络的成员**（有 `ipv4`、`network_name`/`network_secret`
+与其它节点一致），纯中继（`relay_network_whitelist` + 空 secret）不够——
+门户客户端会被注册进 relay 自己的网络，看不到成员节点的 overlay 地址。
+客户端配置从 `easytier-cli vpn-portal` 导出，`virtual_ip` 在 TOML 里必须是 CIDR。
+
+`flclash.js` 用 `EASYTIER_IOS_WG` 开关切换：置 `true` 时同一个出站名改成
+`type: wireguard`，组与规则无需改动。**客户端私钥只填在本地副本里**，
+仓库副本必须保持为空，由 `ios-wg-secret` 校验守护。
+
 ---
 
 ## 🛠️ 工具脚本
@@ -354,6 +383,9 @@ MIHOMO=1 node scripts/check_flclash.mjs   # 额外跑 mihomo -t
 | `empty-fallback` | 动态成员的组必须 `empty-fallback: REJECT` |
 | `no-compatible` | 组内不得出现 `COMPATIBLE` |
 | `rule-target` | 规则引用的规则集与目标组均存在 |
+| `ios-wg-default` | 默认配置必须用原生 `easytier` 出站（开关不得误开） |
+| `ios-wg-on` | `EASYTIER_IOS_WG=true` 时产出合法 `wireguard` 出站，且组与 overlay 规则仍指向它 |
+| `ios-wg-secret` | 仓库副本的 WireGuard 私钥为空（私钥只应存在于本地副本） |
 
 ### ss.conf（Shadowrocket）校验
 

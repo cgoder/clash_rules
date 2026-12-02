@@ -155,7 +155,54 @@ if (brokenTargets.length) {
 }
 
 // ------------------------------------------------------------
-// 6. 可选：mihomo -t
+// 6. iOS 变体：easytier 在非 macOS 被编译成 Reject，需能切到 WireGuard 门户
+// ------------------------------------------------------------
+const overlayProxy = (cfg.proxies || []).find(p => p.name === 'EasyTier-tienchiu');
+if (!overlayProxy) {
+  bad('ios-wg-default', '默认配置缺少 overlay 出站 EasyTier-tienchiu');
+} else if (overlayProxy.type !== 'easytier') {
+  bad('ios-wg-default', `默认必须用原生 easytier，当前是 ${overlayProxy.type}`, 'EASYTIER_IOS_WG 只应在本地 iOS 副本里打开');
+} else {
+  ok('ios-wg-default', '默认配置使用原生 easytier 出站');
+}
+
+const iosSrc = SRC
+  .replace('var EASYTIER_IOS_WG = false;', 'var EASYTIER_IOS_WG = true;')
+  .replace('"private-key": ""', '"private-key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="');
+if (iosSrc === SRC) {
+  bad('ios-wg-on', '无法定位 EASYTIER_IOS_WG 开关', '源码结构已变，请同步更新本校验');
+} else {
+  const iosSb = { console: { log() {} } };
+  vm.createContext(iosSb);
+  new vm.Script(iosSrc + '\n;__main = main;').runInContext(iosSb);
+  const iosCfg = JSON.parse(JSON.stringify(iosSb.__main({ proxies: PROBE.map(mk) })));
+  const wg = (iosCfg.proxies || []).find(p => p.name === 'EasyTier-tienchiu');
+  const need = ['server', 'port', 'ip', 'private-key', 'public-key', 'allowed-ips'];
+  const missing = wg ? need.filter(k => wg[k] === undefined || wg[k] === '') : need;
+  if (!wg || wg.type !== 'wireguard') {
+    bad('ios-wg-on', 'EASYTIER_IOS_WG=true 时 overlay 出站应为 wireguard', wg ? `type=${wg.type}` : '未找到出站');
+  } else if (missing.length) {
+    bad('ios-wg-on', 'WireGuard 出站缺少必填字段', missing.join(', '));
+  } else {
+    const etGroup = (iosCfg['proxy-groups'] || []).find(g => g.name === 'EasyTier');
+    const member = etGroup && (etGroup.proxies || [])[0];
+    const overlayRule = (iosCfg.rules || []).find(r => String(r).startsWith('IP-CIDR,10.126.126.0/24,'));
+    if (member !== wg.name || !String(overlayRule).startsWith(`IP-CIDR,10.126.126.0/24,${etGroup.name},`)) {
+      bad('ios-wg-on', 'iOS 变体的组与 overlay 规则不自洽', `group=${member} rule=${overlayRule}`);
+    } else {
+      ok('ios-wg-on', `iOS 变体产出 wireguard 出站，组 ${etGroup.name} 与 overlay 规则仍指向它`);
+    }
+  }
+}
+
+if (/"private-key": ""/.test(SRC)) {
+  ok('ios-wg-secret', '仓库副本的 WireGuard 私钥为空（密钥只应填在本地副本）');
+} else {
+  bad('ios-wg-secret', '仓库副本里出现了 WireGuard 私钥', '客户端私钥不得提交');
+}
+
+// ------------------------------------------------------------
+// 7. 可选：mihomo -t
 // ------------------------------------------------------------
 if (process.env.MIHOMO === '1') {
   const cache = path.join(repo, 'temp/traces/gemini-audit/ruleset');
