@@ -28,3 +28,7 @@ DOMAIN,mcp.deepwiki.com
 # 企业内网与私有服务（直连，不走代理）
 DOMAIN-SUFFIX,litta.cn
 DOMAIN-SUFFIX,litta.ai
+
+# 自有域名：et.020100.xyz 指向国内阿里云上的 EasyTier 中继（TCP 11010 / UDP 11013）
+# 走代理会多绕一圈境外节点：实测 EasyTier p2p 从 8ms 劣化到 228ms 且 5% 丢包
+DOMAIN-SUFFIX,020100.xyz
