@@ -331,34 +331,35 @@ nightly（LiveContainer 3.8.0 + SideStore 0.6.4 存在 loopback 续签回归，�
 > 限于 iOS 侧客户端（如 ClashMi）直接消费脚本 tun 段的场景，
 > Android 端需自行确认 VPN 路由设置。
 
-### EasyTier overlay 与 iOS 变体
+### 与独立 EasyTier 共存
 
-`flclash.js` 的 overlay 出口默认是原生 `type: easytier` 出站，只有 **macOS** 能跑。
-Apple 平台的 mihomo 由 `cmd/build_libbox/main.go` 统一构建，非 macOS 目标带
-`no_easytier`（`notMacosTags = "with_low_memory,no_easytier"`），
-`adapter/outbound/easytier_stub.go` 把 `EasyTier` 实现成 `struct{ *Reject }`——
-节点还在、连接被拒。任何 iOS 客户端（Clash / FlClash / ClashMi）都一样。
+分工：**Clash 只做代理，不承载 overlay**。EasyTier 由独立客户端（`easytier-gui` 或
+`easytier-core` CLI）运行，`flclash.js` 不生成任何 `type: easytier` / `type: wireguard`
+出站，也没有 overlay 分组与 `10.126.126.0/24` 规则。
 
-iOS 侧的通道是 relay 上的 **EasyTier vpn-portal**（标准 WireGuard 门户）：
+共存靠三条，缺一条就会出问题：
 
-```toml
-[vpn_portal_config]
-wireguard_listen = "0.0.0.0:11013"
-wireguard_private_key = "<openssl rand -base64 32>"
+| 机制 | 作用 |
+|---|---|
+| `PROCESS-NAME,easytier-core` / `easytier-core.exe` / `easytier-gui` → `DIRECT` | EasyTier 自己的连接不进代理 |
+| `my_direct` 里的 `DOMAIN-SUFFIX,020100.xyz` | relay 域名直连；被代理时实测 p2p 从 8ms 劣化到 228ms 且 5% 丢包 |
+| EasyTier 自建 utun 承担 `10.126.126.0/24` 路由 | `/24` 比 mihomo TUN 的 `0.0.0.0/1` 更具体，最长前缀优先，Clash 不需要额外规则 |
 
-[[vpn_portal_config.clients]]
-name = "iphone"
-virtual_ip = "10.126.126.4/24"
-```
+不能把 `10.0.0.0/8` 放进 `route-exclude-address`：`loopback-address` 是 `10.7.0.1`，
+排除 10/8 会让 SideStore 续签失效（见上文）。
 
-前提：**relay 必须是该 overlay 网络的成员**（有 `ipv4`、`network_name`/`network_secret`
-与其它节点一致），纯中继（`relay_network_whitelist` + 空 secret）不够——
-门户客户端会被注册进 relay 自己的网络，看不到成员节点的 overlay 地址。
-客户端配置从 `easytier-cli vpn-portal` 导出，`virtual_ip` 在 TOML 里必须是 CIDR。
+两个额外约束：
 
-`flclash.js` 用 `EASYTIER_IOS_WG` 开关切换：置 `true` 时同一个出站名改成
-`type: wireguard`，组与规则无需改动。**客户端私钥只填在本地副本里**，
-仓库副本必须保持为空，由 `ios-wg-secret` 校验守护。
+- **同一设备只跑一个 EasyTier 实例**。`easytier-gui` 和客户端内置的 easytier 会抢同一个
+  overlay IP，路由随机指向其中一个；表现是时快时慢、偶发不通。
+- **仓库里的 `network_secret` 永远是占位符**。真实值只能填在本地副本，否则公开仓库等于公开网络。
+  填错的表现是 relay 日志刷 `secret key error: network identity not match`，每秒重连一次。
+
+iOS 上不要在 Clash 里跑 overlay：Apple 平台的 mihomo 由 `cmd/build_libbox/main.go` 统一构建，
+非 macOS 目标带 `no_easytier`（`notMacosTags = "with_low_memory,no_easytier"`），
+`adapter/outbound/easytier_stub.go` 把 `EasyTier` 实现成 `struct{ *Reject }`。
+iPhone 要访问 overlay，用 relay 上的 EasyTier **vpn-portal**（WireGuard 门户）配合标准
+WireGuard 客户端；门户客户端是 relay 的虚拟 peer，与 `network_secret` 无关。
 
 ---
 
@@ -383,9 +384,9 @@ MIHOMO=1 node scripts/check_flclash.mjs   # 额外跑 mihomo -t
 | `empty-fallback` | 动态成员的组必须 `empty-fallback: REJECT` |
 | `no-compatible` | 组内不得出现 `COMPATIBLE` |
 | `rule-target` | 规则引用的规则集与目标组均存在 |
-| `ios-wg-default` | 默认配置必须用原生 `easytier` 出站（开关不得误开） |
-| `ios-wg-on` | `EASYTIER_IOS_WG=true` 时产出合法 `wireguard` 出站，且组与 overlay 规则仍指向它 |
-| `ios-wg-secret` | 仓库副本的 WireGuard 私钥为空（私钥只应存在于本地副本） |
+| `no-overlay` | 配置里不得出现 easytier/wireguard 出站、EasyTier 组或 overlay 规则 |
+| `easytier-direct` | `easytier-core` / `easytier-gui` 进程均有 DIRECT 规则 |
+| `relay-direct` | `rules/my_direct.list` 含 `020100.xyz`（relay 不被代理） |
 
 ### ss.conf（Shadowrocket）校验
 

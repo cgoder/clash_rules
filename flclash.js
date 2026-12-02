@@ -6,29 +6,12 @@
 //
 // 与 clash.js 无派生关系：这是独立的第三方脚本修订版，组名与规则自成一系。
 // 改动本文件后需重新跑 mihomo -t 校验，并复查空节点、仅美国节点两种样本。
-// iOS 变体：把 EASYTIER_IOS_WG 置 true 并填私钥，只用于本地副本，见 README「EasyTier overlay 与 iOS 变体」。
+// 分工：Clash 只负责代理，不承载 overlay。EasyTier 由独立客户端（easytier-gui / CLI）跑，
+// 两者共存靠 PROCESS-NAME 直连规则 + my_direct 里的 relay 域名（见 README「与独立 EasyTier 共存」）。
 function main(config) {
-  var GROUP_ORDER = ["节点选择", "AI专线", "研发加速", "流媒体服务", "AI自动选择", "亚太智能优选", "故障自动转移", "手动选择", "EasyTier"];
-  var FIXED_GROUP_NAMES = ["节点选择", "AI专线", "研发加速", "流媒体服务", "AI自动选择", "亚太智能优选", "故障自动转移", "手动选择", "香港节点", "台湾节点", "新加坡节点", "日本节点", "韩国节点", "美国节点", "EasyTier"];
+  var GROUP_ORDER = ["节点选择", "AI专线", "研发加速", "流媒体服务", "AI自动选择", "亚太智能优选", "故障自动转移", "手动选择"];
+  var FIXED_GROUP_NAMES = ["节点选择", "AI专线", "研发加速", "流媒体服务", "AI自动选择", "亚太智能优选", "故障自动转移", "手动选择", "香港节点", "台湾节点", "新加坡节点", "日本节点", "韩国节点", "美国节点"];
   var BUILTIN = ["DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE", "GLOBAL"];
-  var EASYTIER_PROXY_NAME = "EasyTier-tienchiu";
-  // Set this locally to the EasyTier network secret. Do not commit the real value.
-  var EASYTIER_NETWORK_SECRET = "REPLACE_WITH_EASYTIER_NETWORK_SECRET";
-  // iOS 变体开关：mihomo 的 Apple xcframework 在非 macOS 平台以 no_easytier 构建
-  // （cmd/build_libbox/main.go 的 notMacosTags），easytier 出站被替换成 Reject
-  // （adapter/outbound/easytier_stub.go），规则命中即拒绝。置 true 时改用 relay 上的
-  // EasyTier vpn-portal（WireGuard 门户）作为 overlay 出口。
-  // 客户端私钥只在本地脚本副本里填写，不要提交。
-  var EASYTIER_IOS_WG = false;
-  var EASYTIER_IOS_WG_OPTIONS = {
-    server: "et.020100.xyz",
-    port: 11013,
-    ip: "10.126.126.4",
-    "private-key": "",
-    "public-key": "Y/RUEhjX78G/pP4sFYH+mKAk4gm1EW/VEjZTm/SCjA8=",
-    "allowed-ips": ["10.126.126.0/24"],
-    "persistent-keepalive": 25
-  };
 
   // 倍率标记只删 >=2 的整数倍率与带小数的倍率，保留 1x 这类正常标价。
   var NOISE = "剩余|流量|到期|官网|重置|套餐|订阅|域名|地址|失联|距离|下次|通知|公告|客服|群组|频道|备用|网址|禁止|测速|说明|使用|教程|过滤|expire|traffic|website|reset|群|倍率" +
@@ -75,8 +58,6 @@ function main(config) {
   // 地区组与测速组是固定生成的组名，也必须与节点名互斥。
   for (i2 = 0; i2 < FIXED_GROUP_NAMES.length; i2++) reserved[FIXED_GROUP_NAMES[i2]] = true;
   for (i2 = 0; i2 < BUILTIN.length; i2++) reserved[BUILTIN[i2]] = true;
-  // Keep the native EasyTier outbound name free if a subscription node collides with it.
-  reserved[EASYTIER_PROXY_NAME] = true;
   var renamed = {};
   function uniqueName(base) {
     var candidate = base;
@@ -224,7 +205,7 @@ function main(config) {
   var manual = { name: "手动选择", type: "select", "empty-fallback": "REJECT" };
   if (hasProviders) {
     manual["include-all"] = true;
-    manual["exclude-filter"] = "(?i)" + NOISE + "|^" + EASYTIER_PROXY_NAME + "$";
+    manual["exclude-filter"] = "(?i)" + NOISE;
   } else {
     manual.proxies = names.length ? names : ["DIRECT"];
   }
@@ -265,43 +246,7 @@ function main(config) {
   if (apacMembers.length > 0 || hasProviders) addGroup(fallbackGroup);
   for (i2 = 0; i2 < regionGroups.length; i2++) addGroup(regionGroups[i2]);
   addGroup(manual);
-  addGroup({ name: "EasyTier", type: "select", proxies: [EASYTIER_PROXY_NAME] });
   config["proxy-groups"] = groups;
-
-  // 6a. Overlay outbound. macOS 用原生 EasyTier；iOS 用 relay 的 WireGuard 门户。
-  // 两条分支产出的出站同名，规则与策略组无需区分平台。
-  if (!Array.isArray(config["proxies"])) config["proxies"] = [];
-  if (EASYTIER_IOS_WG) {
-    if (!EASYTIER_IOS_WG_OPTIONS["private-key"]) {
-      throw new Error("flclash.js: EASYTIER_IOS_WG 需要填写 EASYTIER_IOS_WG_OPTIONS['private-key']");
-    }
-    config["proxies"].push({
-      name: EASYTIER_PROXY_NAME,
-      type: "wireguard",
-      server: EASYTIER_IOS_WG_OPTIONS.server,
-      port: EASYTIER_IOS_WG_OPTIONS.port,
-      ip: EASYTIER_IOS_WG_OPTIONS.ip,
-      "private-key": EASYTIER_IOS_WG_OPTIONS["private-key"],
-      "public-key": EASYTIER_IOS_WG_OPTIONS["public-key"],
-      "allowed-ips": EASYTIER_IOS_WG_OPTIONS["allowed-ips"],
-      "persistent-keepalive": EASYTIER_IOS_WG_OPTIONS["persistent-keepalive"],
-      udp: true
-    });
-  } else {
-    config["proxies"].push({
-      name: EASYTIER_PROXY_NAME,
-      type: "easytier",
-      "instance-name": "flclash-tienchiu",
-      "network-name": "tienchiu",
-      "network-secret": EASYTIER_NETWORK_SECRET,
-      ipv4: "10.126.126.3/24",
-      dhcp: false,
-      peers: ["tcp://et.020100.xyz:11010"],
-      "no-listener": true,
-      udp: true,
-      "ip-version": "ipv4"
-    });
-  }
 
   // 7. 以真实生成的组名为准，清空指向不存在对象的 dialer-proxy。
   var finalGroupNames = {};
@@ -368,14 +313,13 @@ function main(config) {
   config["rules"] = [
     "PROCESS-NAME,easytier-core,DIRECT",
     "PROCESS-NAME,easytier-core.exe,DIRECT",
+    "PROCESS-NAME,easytier-gui,DIRECT",
     "PROCESS-NAME,wireguard,DIRECT",
     "PROCESS-NAME,wireguard.exe,DIRECT",
     "PROCESS-NAME,Qsync.exe,DIRECT",
     "DOMAIN-SUFFIX,leoao-inc.com,DIRECT",
     "DOMAIN-SUFFIX,myqnapcloud.com,DIRECT",
     "DOMAIN-SUFFIX,myqnapcloud.cn,DIRECT",
-    // Route EasyTier overlay IPs before the generic private-IP DIRECT rule.
-    "IP-CIDR,10.126.126.0/24,EasyTier,no-resolve",
     "RULE-SET,private-domain,DIRECT",
     "RULE-SET,private-ip,DIRECT,no-resolve",
     // SideStore / LiveContainer 续签认证端点必须显式走代理。

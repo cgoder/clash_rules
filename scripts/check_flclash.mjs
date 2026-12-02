@@ -155,50 +155,33 @@ if (brokenTargets.length) {
 }
 
 // ------------------------------------------------------------
-// 6. iOS 变体：easytier 在非 macOS 被编译成 Reject，需能切到 WireGuard 门户
+// 6. 与独立 EasyTier 共存：Clash 不承载 overlay，但必须让 EasyTier 自己不被代理
 // ------------------------------------------------------------
-const overlayProxy = (cfg.proxies || []).find(p => p.name === 'EasyTier-tienchiu');
-if (!overlayProxy) {
-  bad('ios-wg-default', '默认配置缺少 overlay 出站 EasyTier-tienchiu');
-} else if (overlayProxy.type !== 'easytier') {
-  bad('ios-wg-default', `默认必须用原生 easytier，当前是 ${overlayProxy.type}`, 'EASYTIER_IOS_WG 只应在本地 iOS 副本里打开');
+const overlayLeft = (cfg.proxies || []).filter(p => p.type === 'easytier' || p.type === 'wireguard');
+const overlayGroups = groups.filter(g => g.name === 'EasyTier');
+const overlayRules = rules.filter(r => /10\.126\.126\./.test(String(r)));
+if (overlayLeft.length || overlayGroups.length || overlayRules.length) {
+  bad('no-overlay', 'Clash 配置不应包含 overlay 出站/组/规则',
+    [...overlayLeft.map(p => p.name), ...overlayGroups.map(g => g.name), ...overlayRules].join(' | '));
 } else {
-  ok('ios-wg-default', '默认配置使用原生 easytier 出站');
+  ok('no-overlay', 'Clash 不承载 overlay（无 easytier/wireguard 出站、无 EasyTier 组与 overlay 规则）');
 }
 
-const iosSrc = SRC
-  .replace('var EASYTIER_IOS_WG = false;', 'var EASYTIER_IOS_WG = true;')
-  .replace('"private-key": ""', '"private-key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="');
-if (iosSrc === SRC) {
-  bad('ios-wg-on', '无法定位 EASYTIER_IOS_WG 开关', '源码结构已变，请同步更新本校验');
+const etProcessRules = ['easytier-core', 'easytier-gui'].filter(n =>
+  rules.some(r => String(r) === `PROCESS-NAME,${n},DIRECT`));
+if (etProcessRules.length < 2) {
+  bad('easytier-direct', '缺 PROCESS-NAME 直连规则，EasyTier 流量会被 TUN 抓走并代理',
+    `已找到: ${etProcessRules.join(', ') || '无'}`);
 } else {
-  const iosSb = { console: { log() {} } };
-  vm.createContext(iosSb);
-  new vm.Script(iosSrc + '\n;__main = main;').runInContext(iosSb);
-  const iosCfg = JSON.parse(JSON.stringify(iosSb.__main({ proxies: PROBE.map(mk) })));
-  const wg = (iosCfg.proxies || []).find(p => p.name === 'EasyTier-tienchiu');
-  const need = ['server', 'port', 'ip', 'private-key', 'public-key', 'allowed-ips'];
-  const missing = wg ? need.filter(k => wg[k] === undefined || wg[k] === '') : need;
-  if (!wg || wg.type !== 'wireguard') {
-    bad('ios-wg-on', 'EASYTIER_IOS_WG=true 时 overlay 出站应为 wireguard', wg ? `type=${wg.type}` : '未找到出站');
-  } else if (missing.length) {
-    bad('ios-wg-on', 'WireGuard 出站缺少必填字段', missing.join(', '));
-  } else {
-    const etGroup = (iosCfg['proxy-groups'] || []).find(g => g.name === 'EasyTier');
-    const member = etGroup && (etGroup.proxies || [])[0];
-    const overlayRule = (iosCfg.rules || []).find(r => String(r).startsWith('IP-CIDR,10.126.126.0/24,'));
-    if (member !== wg.name || !String(overlayRule).startsWith(`IP-CIDR,10.126.126.0/24,${etGroup.name},`)) {
-      bad('ios-wg-on', 'iOS 变体的组与 overlay 规则不自洽', `group=${member} rule=${overlayRule}`);
-    } else {
-      ok('ios-wg-on', `iOS 变体产出 wireguard 出站，组 ${etGroup.name} 与 overlay 规则仍指向它`);
-    }
-  }
+  ok('easytier-direct', 'EasyTier 进程（core/gui）均显式 DIRECT');
 }
 
-if (/"private-key": ""/.test(SRC)) {
-  ok('ios-wg-secret', '仓库副本的 WireGuard 私钥为空（密钥只应填在本地副本）');
+const myDirectPath = path.join(repo, 'rules/my_direct.list');
+const myDirect = fs.existsSync(myDirectPath) ? fs.readFileSync(myDirectPath, 'utf8') : '';
+if (!/^DOMAIN-SUFFIX,020100\.xyz\s*$/m.test(myDirect)) {
+  bad('relay-direct', 'rules/my_direct.list 缺 relay 域名直连', 'et.020100.xyz 被代理会让 EasyTier p2p 从 8ms 劣化到 228ms 且丢包');
 } else {
-  bad('ios-wg-secret', '仓库副本里出现了 WireGuard 私钥', '客户端私钥不得提交');
+  ok('relay-direct', 'my_direct 含 020100.xyz，relay 流量不被代理');
 }
 
 // ------------------------------------------------------------
