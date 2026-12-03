@@ -6,8 +6,7 @@
 //
 // 与 clash.js 无派生关系：这是独立的第三方脚本修订版，组名与规则自成一系。
 // 改动本文件后需重新跑 mihomo -t 校验，并复查空节点、仅美国节点两种样本。
-// 分工：Clash 只负责代理，不承载 overlay。EasyTier 由独立客户端（easytier-gui / CLI）跑，
-// 两者共存靠 PROCESS-NAME 直连规则 + my_direct 里的 relay 域名（见 README「与独立 EasyTier 共存」）。
+// Clash 只做代理；独立 EasyTier 靠进程直连 + my_direct relay 域名避代理（FlClash 需开启进程匹配）。
 function main(config) {
   var GROUP_ORDER = ["节点选择", "AI专线", "研发加速", "流媒体服务", "AI自动选择", "亚太智能优选", "故障自动转移", "手动选择"];
   var FIXED_GROUP_NAMES = ["节点选择", "AI专线", "研发加速", "流媒体服务", "AI自动选择", "亚太智能优选", "故障自动转移", "手动选择", "香港节点", "台湾节点", "新加坡节点", "日本节点", "韩国节点", "美国节点"];
@@ -314,9 +313,6 @@ function main(config) {
     "PROCESS-NAME,easytier-core,DIRECT",
     "PROCESS-NAME,easytier-core.exe,DIRECT",
     "PROCESS-NAME,easytier-gui,DIRECT",
-    "PROCESS-NAME,wireguard,DIRECT",
-    "PROCESS-NAME,wireguard.exe,DIRECT",
-    "PROCESS-NAME,Qsync.exe,DIRECT",
     "DOMAIN-SUFFIX,leoao-inc.com,DIRECT",
     "DOMAIN-SUFFIX,myqnapcloud.com,DIRECT",
     "DOMAIN-SUFFIX,myqnapcloud.cn,DIRECT",
