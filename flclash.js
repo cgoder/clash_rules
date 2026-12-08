@@ -239,8 +239,11 @@ function main(config) {
   var aiChoices = [];
   if (aiMembers.length > 0 || hasProviders) aiChoices.push("AI自动选择");
   // 地区组是复用的分组结构，不为 AI 再派生一套。AI专线 只是把它们当作手动
-  // 锁地区的入口（组内再固定单节点由面板完成），所以这里直接引用地区组名。
-  aiChoices = aiChoices.concat(regionGroupNames(["us", "jp", "tw", "sg", "kr"]));
+  // 锁地区的入口（组内再固定单节点由外层 select 完成），所以这里直接引用地区组名。
+  // 2026-12-08 加入 hk：antigravity 已支持港澳地区。注意只加入 AI专线 的手动
+  // 选项，不改 AI自动选择 的候选池——那个池的 exclude-filter 仍排除港澳，
+  // 保持「跨区自动池 = 明确放行的地区」这条边界，需要时再单独放开。
+  aiChoices = aiChoices.concat(regionGroupNames(["hk", "us", "jp", "tw", "sg", "kr"]));
   // 地区组现在是 select，选它就是锁地区 + 区内自动；在组内再选某个裸节点
   // 就是真钉死（外层 select 不看 alive）。所以不再追加裸节点名，避免面板上
   // 同一节点出现两次。

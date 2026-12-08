@@ -235,10 +235,15 @@ if (usMissing.length || usLeaked.length || usEmptyBad.length) {
 }
 
 const aiGroup = byName.get('AI专线');
-if (aiGroup && Array.isArray(aiGroup.proxies) && !aiGroup.proxies.includes('手动选择')) {
-  bad('ai-pin-escape', 'AI专线 缺「手动选择」，AI 场景无钉死入口', JSON.stringify(aiGroup.proxies));
+const aiRequired = ['手动选择', '香港节点']; // 钉死入口 + antigravity 已放行的港澳地区
+const aiMissing = aiGroup && Array.isArray(aiGroup.proxies)
+  ? aiRequired.filter(n => !aiGroup.proxies.includes(n))
+  : aiRequired;
+if (aiMissing.length) {
+  bad('ai-pin-escape', `AI专线 缺入口：${aiMissing.join('、')}`,
+    aiGroup ? JSON.stringify(aiGroup.proxies) : '缺 AI专线 组');
 } else {
-  ok('ai-pin-escape', 'AI专线 含「手动选择」钉死入口');
+  ok('ai-pin-escape', 'AI专线 含「手动选择」与「香港节点」入口');
 }
 
 // ------------------------------------------------------------
