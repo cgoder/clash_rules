@@ -195,7 +195,8 @@ const byName = new Map(groups.map(g => [g.name, g]));
 const regionBad = [];
 for (const rn of REGIONS) {
   const outer = byName.get(rn);
-  if (!outer) continue; // 无该地区节点时组不生成，属正常
+  // 地区组固定生成 6 个，缺一个就是 bug（切换机场后组名要稳定）。
+  if (!outer) { regionBad.push(`缺地区组 ${rn}`); continue; }
   const inner = byName.get(rn + '-自动');
   if (outer.type !== 'select') regionBad.push(`${rn} 应为 select，实为 ${outer.type}`);
   if (!Array.isArray(outer.proxies) || outer.proxies[0] !== rn + '-自动') {
@@ -208,6 +209,27 @@ if (regionBad.length) {
   bad('region-two-layer', '地区组必须是「外层 select + 内层 -自动 url-test」', regionBad.join(' | '));
 } else {
   ok('region-two-layer', '地区组均为外层 select + 内层 -自动 url-test，钉死不被探测改写');
+}
+
+// 空地区也要生成（机场可更换），但不得进入入口组成员表：空组恒定回
+// empty-fallback（REJECT），列进 节点选择 / AI专线 等于一个「点了就断网」的选项。
+const usOnly = JSON.parse(JSON.stringify(sb.__main({ proxies: [mk('美国 01')] })));
+const usGroups = usOnly['proxy-groups'] || [];
+const usNames = new Set(usGroups.map(g => g.name));
+const usMissing = REGIONS.filter(n => !usNames.has(n) || !usNames.has(n + '-自动'));
+const usMain = usGroups.find(g => g.name === '节点选择');
+const usLeaked = REGIONS.filter(n => n !== '美国节点' && Array.isArray(usMain?.proxies) && usMain.proxies.includes(n));
+const usEmptyBad = [];
+for (const rn of REGIONS.filter(n => n !== '美国节点')) {
+  const g = usGroups.find(x => x.name === rn + '-自动');
+  // 空数组会被 parser.go:117 拒绝（`use` or `proxies` missing），必须走 include-all。
+  if (g && !g['include-all']) usEmptyBad.push(`${rn}-自动 空地区未用 include-all`);
+}
+if (usMissing.length || usLeaked.length || usEmptyBad.length) {
+  bad('region-empty', '空地区组必须生成、用 include-all 占位、且不进入口组成员表',
+    [...usMissing.map(n => '缺 ' + n), ...usLeaked.map(n => '误入 节点选择: ' + n), ...usEmptyBad].join(' | '));
+} else {
+  ok('region-empty', '空地区组仍生成（include-all 占位）且不进入口组成员表');
 }
 
 const aiGroup = byName.get('AI专线');

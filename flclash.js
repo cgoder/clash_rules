@@ -124,7 +124,10 @@ function main(config) {
     aiMembers.push(nm);
   }
 
-  // 5. 只创建有真实成员的组；provider 节点名在脚本阶段不可见，只能保留过滤组。
+  // 5. 地区组固定生成 6 个（空地区靠 empty-fallback 兜底，不再跳过）：机场可能
+  //    更换，含韩国节点的订阅随时会出现，组名固定后切换订阅不需要改脚本，面板里
+  //    也不会出现「组突然多一个 / 少一个」。其余组只在有真实成员时创建；provider
+  //    节点名在脚本阶段不可见，只能保留过滤组。
   var groups = [];
   function addGroup(g) { groups.push(g); }
   function withEmptyFallback(g) { if (!g["empty-fallback"]) g["empty-fallback"] = "REJECT"; return g; }
@@ -152,13 +155,21 @@ function main(config) {
   // 在 interval==0 时为 false），面板延迟数据仍由内层提供。
   var regionGroups = [];
   var regionAutoGroups = [];
+  // regionPopulated 决定该地区是否进入入口组的成员表，与是否生成无关：
+  // 空地区组恒定回 empty-fallback（REJECT），把它列进 节点选择 / AI专线 等于
+  // 提供一个「点了就断网」的选项。等该地区真有节点时自动加入。
+  var regionPopulated = {};
   for (i2 = 0; i2 < regions.length; i2++) {
     var r = regions[i2];
     var members = regionMembers[r.key];
-    if (members.length === 0 && !hasProviders) continue;
+    regionPopulated[r.key] = members.length > 0 || hasProviders;
 
     var autoGroup = { name: r.name + "-自动", type: "url-test", url: URL_TEST.url, interval: URL_TEST.interval, timeout: URL_TEST.timeout, lazy: URL_TEST.lazy, tolerance: r.key === "us" ? 50 : 20, "expected-status": 204 };
-    if (hasProviders) {
+    // 空地区必须用 include-all + 地区 filter，不能给空数组：parser.go:117 会拒绝
+    // proxies 与 use 都为空的组（`use` or `proxies` missing），mihomo -t 直接失败。
+    // include-all 匹配不到任何节点时，parser.go:112-114 把成员替换为 empty-fallback
+    // （REJECT），运行期安全；该地区日后真有节点也能自动接住。
+    if (hasProviders || members.length === 0) {
       autoGroup["include-all"] = true;
       autoGroup.filter = mihomo(r.key);
       autoGroup["exclude-filter"] = "(?i)" + NOISE;
@@ -168,7 +179,7 @@ function main(config) {
     regionAutoGroups.push(withEmptyFallback(autoGroup));
 
     var pinGroup = { name: r.name, type: "select" };
-    if (hasProviders) {
+    if (hasProviders || members.length === 0) {
       pinGroup.proxies = [autoGroup.name];
       pinGroup["include-all"] = true;
       pinGroup.filter = mihomo(r.key);
@@ -181,11 +192,8 @@ function main(config) {
   function regionGroupNames(keys) {
     var out = [];
     for (var n = 0; n < regions.length; n++) {
-      if (!keys || keys.indexOf(regions[n].key) >= 0) {
-        var exists = false;
-        for (var m = 0; m < regionGroups.length; m++) if (regionGroups[m].name === regions[n].name) exists = true;
-        if (exists) out.push(regions[n].name);
-      }
+      if (keys && keys.indexOf(regions[n].key) < 0) continue;
+      if (regionPopulated[regions[n].key]) out.push(regions[n].name);
     }
     return out;
   }

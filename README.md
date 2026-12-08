@@ -53,6 +53,14 @@ clash_rules/
 > 不看 alive。所以「钉死」只能落在 select 组上，二者不能叠在同一个组里。
 > 不钉的时候行为与单层 url-test 完全一致；探测点数不变（只有内层带 `interval`）。
 > 该结构由 `check_flclash.mjs` 的 `region-two-layer` 项守护，改回单层会直接报错。
+>
+> **6 个地区组固定生成，不因当前订阅缺该地区而跳过**：机场可更换，含韩国节点的
+> 订阅随时会出现，组名固定后切换订阅不需要改脚本。空地区的内层组用
+> `include-all` + 地区 filter 占位（空 `proxies` 会被 `parser.go:117` 拒绝），
+> 运行期匹配不到节点时 `parser.go:112-114` 把成员换成 `empty-fallback`，即 REJECT，
+> **不会静默直连**。但空地区组不进入 `节点选择` / `AI专线` / `研发加速` /
+> `流媒体服务` 的成员表——空组恒定回 REJECT，列出来等于一个「点了就断网」的选项；
+> 该地区真有节点时自动加入。这两条由 `region-empty` 项守护。
 
 > `ss.conf` 是 `flclash.js` 到 Shadowrocket `.conf` 格式的移植版，共享同一套
 > 组名、规则顺序与 AI 专线成员结构，但受平台能力限制少了几项（无 loopback、
