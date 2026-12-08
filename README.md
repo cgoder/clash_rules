@@ -40,9 +40,19 @@ clash_rules/
 >
 > 它的 AI 专线是**两层复用**结构，不是每个需求各造一套组：
 > `AI专线`（select）= `AI自动选择`（跨地区 url-test 池）+ 已有国家地区组
-> （`台湾节点` / `新加坡节点` / `日本节点` / `韩国节点` / `美国节点`）。
+> （`台湾节点` / `新加坡节点` / `日本节点` / `韩国节点` / `美国节点`）+ `手动选择`。
 > 地区组是**与用途无关的可复用分组**，同时被 `节点选择` / `研发加速` / `流媒体服务` 引用；
 > 为 AI 再派生一套 `AI-美国` 之类的专用地区组属于重复，已明确不再采用。
+>
+> **地区组是两层，不是单层 url-test**：外层 `XX节点`（select）承载手动钉死，
+> 内层 `XX节点-自动`（url-test）承载区内挑最快，外层 `proxies[0]` 指向内层。
+> 原因：mihomo 的 `URLTest.fast()` 在 `selected` 分支首句就是
+> `if !proxy.AliveForTestUrl(u.testUrl) { continue }`（`urltest.go:108`），
+> 探测失败会静默跳过手动钉住的节点，而 `URLTestOption` 只有 `tolerance`
+> 一个字段，没有开关能关掉这道 alive 门控；只有 `Selector.selectedProxy()`
+> 不看 alive。所以「钉死」只能落在 select 组上，二者不能叠在同一个组里。
+> 不钉的时候行为与单层 url-test 完全一致；探测点数不变（只有内层带 `interval`）。
+> 该结构由 `check_flclash.mjs` 的 `region-two-layer` 项守护，改回单层会直接报错。
 
 > `ss.conf` 是 `flclash.js` 到 Shadowrocket `.conf` 格式的移植版，共享同一套
 > 组名、规则顺序与 AI 专线成员结构，但受平台能力限制少了几项（无 loopback、

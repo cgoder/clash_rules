@@ -9,7 +9,7 @@
 // Clash 只做代理；独立 EasyTier 靠进程直连 + my_direct relay 域名避代理（FlClash 需开启进程匹配）。
 function main(config) {
   var GROUP_ORDER = ["节点选择", "AI专线", "研发加速", "流媒体服务", "AI自动选择", "亚太智能优选", "故障自动转移", "手动选择"];
-  var FIXED_GROUP_NAMES = ["节点选择", "AI专线", "研发加速", "流媒体服务", "AI自动选择", "亚太智能优选", "故障自动转移", "手动选择", "香港节点", "台湾节点", "新加坡节点", "日本节点", "韩国节点", "美国节点"];
+  var FIXED_GROUP_NAMES = ["节点选择", "AI专线", "研发加速", "流媒体服务", "AI自动选择", "亚太智能优选", "故障自动转移", "手动选择", "香港节点", "台湾节点", "新加坡节点", "日本节点", "韩国节点", "美国节点", "香港节点-自动", "台湾节点-自动", "新加坡节点-自动", "日本节点-自动", "韩国节点-自动", "美国节点-自动"];
   var BUILTIN = ["DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE", "GLOBAL"];
 
   // 倍率标记只删 >=2 的整数倍率与带小数的倍率，保留 1x 这类正常标价。
@@ -128,22 +128,55 @@ function main(config) {
   var groups = [];
   function addGroup(g) { groups.push(g); }
   function withEmptyFallback(g) { if (!g["empty-fallback"]) g["empty-fallback"] = "REJECT"; return g; }
-  var URL_TEST = { type: "url-test", url: "https://www.gstatic.com/generate_204", interval: 300, timeout: 5000, lazy: true, tolerance: 30, "expected-status": 204 };
+  // timeout 与 unified-delay 是两把尺子：unified-delay 让面板显示的是「已建连连接上
+  // 第 2 次请求」的耗时（≈1 RTT），而 timeout 约束的是冷启动全过程（拨号 + TLS
+  // 握手 + 首字节 + 第 2 次请求）。2026-12-08 实测 56 个节点：面板 240~900ms 对应
+  // 真实冷启动 1300~7200ms（中位 7.2 倍，最大 29.8 倍）。5000ms 下 4/56 节点时通时
+  // 不通，8000ms 下 37/37 全部稳定通过。与 clash.js 的 GROUP_BASE_OPTION.timeout
+  // 取值保持一致，理由相同（见 clash.js:284-287）。
+  var URL_TEST = { type: "url-test", url: "https://www.gstatic.com/generate_204", interval: 300, timeout: 8000, lazy: true, tolerance: 30, "expected-status": 204 };
 
+  // 地区组拆两层：外层 select 承载「手动钉死」，内层 url-test 承载「区内自动挑最快」。
+  // 外层 proxies[0] 指向内层，所以不钉的时候行为与原来的单层 url-test 完全一致；
+  // 一旦在面板里选了某个裸节点，Selector.selectedProxy() 无条件返回它，探测结果
+  // 再也改不动——这就是「真钉死」。
+  //
+  // 为什么必须拆：mihomo 的 URLTest.fast() 在 selected 分支的第一句就是
+  //   if !proxy.AliveForTestUrl(u.testUrl) { continue }   // urltest.go:108
+  // 探测失败会静默跳过手动钉住的节点；URLTestOption 只有 tolerance 一个字段
+  // （urltest.go:18-20），没有任何开关能关掉这道 alive 门控。Selector.selectedProxy()
+  // （selector.go:103-115）是唯一不看 alive 的选中逻辑，所以「钉死」只能落在 select 组上。
+  //
+  // 探测点数量不变：只有内层 url-test 带 interval，外层 select 不注册健康检查
+  // （parser.go 只给非 select 组补 interval，provider.go:65 的 healthCheck.auto()
+  // 在 interval==0 时为 false），面板延迟数据仍由内层提供。
   var regionGroups = [];
+  var regionAutoGroups = [];
   for (i2 = 0; i2 < regions.length; i2++) {
     var r = regions[i2];
     var members = regionMembers[r.key];
     if (members.length === 0 && !hasProviders) continue;
-    var g = { name: r.name, type: "url-test", url: URL_TEST.url, interval: URL_TEST.interval, timeout: URL_TEST.timeout, lazy: URL_TEST.lazy, tolerance: r.key === "us" ? 50 : 20, "expected-status": 204 };
+
+    var autoGroup = { name: r.name + "-自动", type: "url-test", url: URL_TEST.url, interval: URL_TEST.interval, timeout: URL_TEST.timeout, lazy: URL_TEST.lazy, tolerance: r.key === "us" ? 50 : 20, "expected-status": 204 };
     if (hasProviders) {
-      g["include-all"] = true;
-      g.filter = mihomo(r.key);
-      g["exclude-filter"] = "(?i)" + NOISE;
+      autoGroup["include-all"] = true;
+      autoGroup.filter = mihomo(r.key);
+      autoGroup["exclude-filter"] = "(?i)" + NOISE;
     } else {
-      g.proxies = members;
+      autoGroup.proxies = members;
     }
-    regionGroups.push(withEmptyFallback(g));
+    regionAutoGroups.push(withEmptyFallback(autoGroup));
+
+    var pinGroup = { name: r.name, type: "select" };
+    if (hasProviders) {
+      pinGroup.proxies = [autoGroup.name];
+      pinGroup["include-all"] = true;
+      pinGroup.filter = mihomo(r.key);
+      pinGroup["exclude-filter"] = "(?i)" + NOISE;
+    } else {
+      pinGroup.proxies = [autoGroup.name].concat(members);
+    }
+    regionGroups.push(withEmptyFallback(pinGroup));
   }
   function regionGroupNames(keys) {
     var out = [];
@@ -196,9 +229,14 @@ function main(config) {
   // 地区组是复用的分组结构，不为 AI 再派生一套。AI专线 只是把它们当作手动
   // 锁地区的入口（组内再固定单节点由面板完成），所以这里直接引用地区组名。
   aiChoices = aiChoices.concat(regionGroupNames(["us", "jp", "tw", "sg", "kr"]));
-  // 不再追加裸节点名：AI 池每个节点恰好带一个地区标签，已全部被上述地区组
-  // 覆盖，逐个列出属于重复（面板上也会变成同节点出现两次）。要直选任意
-  // 节点用「手动选择」；要在 AI 内固定单节点就在地区组里钉。
+  // 地区组现在是 select，选它就是锁地区 + 区内自动；在组内再选某个裸节点
+  // 就是真钉死（外层 select 不看 alive）。所以不再追加裸节点名，避免面板上
+  // 同一节点出现两次。
+  // 「手动选择」是跨地区的一跳入口：没有它，AI 场景在自动挑错节点时没有任何
+  // 逃生口（研发加速 / 流媒体服务 都能绕到 节点选择，只有 AI专线 没有）。
+  // 只在真有节点时追加：空配置下 手动选择 会回退到 DIRECT，无脑加进去会让
+  // AI专线 在无节点时静默直连，正是 empty-fallback REJECT 要防的事。
+  if (names.length > 0 || hasProviders) aiChoices.push("手动选择");
   aiSelect.proxies = aiChoices.length ? aiChoices : ["REJECT"];
 
   var manual = { name: "手动选择", type: "select", "empty-fallback": "REJECT" };
@@ -243,7 +281,10 @@ function main(config) {
   if (aiMembers.length > 0 || hasProviders) addGroup(aiAuto);
   if (apacMembers.length > 0 || hasProviders) addGroup(apacGroup);
   if (apacMembers.length > 0 || hasProviders) addGroup(fallbackGroup);
-  for (i2 = 0; i2 < regionGroups.length; i2++) addGroup(regionGroups[i2]);
+  for (i2 = 0; i2 < regionGroups.length; i2++) {
+    addGroup(regionGroups[i2]);
+    addGroup(regionAutoGroups[i2]);
+  }
   addGroup(manual);
   config["proxy-groups"] = groups;
 
@@ -372,6 +413,11 @@ function main(config) {
   config["unified-delay"] = true;
   config["tcp-concurrent"] = true;
   config["find-process-mode"] = "strict";
+  // FlClash 在脚本跑完之后会无条件执行 rawConfig['profile']['store-selected'] = false
+  // （lib/common/task.dart:334），所以这里给 profile 赋 store-selected: true 在 FlClash
+  // 里永远不生效。选择的持久化实际由 FlClash 自己的 selectedMap + patchSelectGroup
+  // 完成，内核 cache.db 里没有钉子——换客户端或清 FlClash 数据后手动选择会丢。
+  // 保留这个分支只为让脚本在非 FlClash 环境（原生 mihomo）下也能落盘。
   if (!config["profile"]) config["profile"] = { "store-selected": true, "store-fake-ip": true };
   // global-client-fingerprint 已被内核移除，改为按协议在节点上设置 client-fingerprint。
 

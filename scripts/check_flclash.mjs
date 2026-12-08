@@ -185,7 +185,40 @@ if (!/^DOMAIN-SUFFIX,020100\.xyz\s*$/m.test(myDirect)) {
 }
 
 // ------------------------------------------------------------
-// 7. 可选：mihomo -t
+// 7. 地区组两层结构：外层 select 承载钉死，内层 -自动 承载自动挑最快
+// ------------------------------------------------------------
+// 回归保护：mihomo 的 URLTest.fast() 在 selected 分支首句就是 alive 门控
+// （urltest.go:108），只有 Selector 不看 alive。若把地区组改回单层 url-test，
+// 面板里手动选的节点会被探测结果静默改掉。
+const REGIONS = ['香港节点', '台湾节点', '新加坡节点', '日本节点', '韩国节点', '美国节点'];
+const byName = new Map(groups.map(g => [g.name, g]));
+const regionBad = [];
+for (const rn of REGIONS) {
+  const outer = byName.get(rn);
+  if (!outer) continue; // 无该地区节点时组不生成，属正常
+  const inner = byName.get(rn + '-自动');
+  if (outer.type !== 'select') regionBad.push(`${rn} 应为 select，实为 ${outer.type}`);
+  if (!Array.isArray(outer.proxies) || outer.proxies[0] !== rn + '-自动') {
+    regionBad.push(`${rn} 的 proxies[0] 应指向 ${rn}-自动，实为 ${JSON.stringify(outer.proxies && outer.proxies[0])}`);
+  }
+  if (!inner) regionBad.push(`缺内层组 ${rn}-自动`);
+  else if (inner.type !== 'url-test') regionBad.push(`${rn}-自动 应为 url-test，实为 ${inner.type}`);
+}
+if (regionBad.length) {
+  bad('region-two-layer', '地区组必须是「外层 select + 内层 -自动 url-test」', regionBad.join(' | '));
+} else {
+  ok('region-two-layer', '地区组均为外层 select + 内层 -自动 url-test，钉死不被探测改写');
+}
+
+const aiGroup = byName.get('AI专线');
+if (aiGroup && Array.isArray(aiGroup.proxies) && !aiGroup.proxies.includes('手动选择')) {
+  bad('ai-pin-escape', 'AI专线 缺「手动选择」，AI 场景无钉死入口', JSON.stringify(aiGroup.proxies));
+} else {
+  ok('ai-pin-escape', 'AI专线 含「手动选择」钉死入口');
+}
+
+// ------------------------------------------------------------
+// 8. 可选：mihomo -t
 // ------------------------------------------------------------
 if (process.env.MIHOMO === '1') {
   const cache = path.join(repo, 'temp/traces/gemini-audit/ruleset');
