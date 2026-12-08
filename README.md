@@ -61,6 +61,11 @@ clash_rules/
 > **不会静默直连**。但空地区组不进入 `节点选择` / `AI专线` / `研发加速` /
 > `流媒体服务` 的成员表——空组恒定回 REJECT，列出来等于一个「点了就断网」的选项；
 > 该地区真有节点时自动加入。这两条由 `region-empty` 项守护。
+>
+> 内层 `XX节点-自动` 设 `hidden: true`，不出现在 FlClash 顶层组列表
+> （`proxies.dart:12` 只显示 `hidden == false` 的组）。它仍是外层 `XX节点`
+> 的成员，仍可在地区组里选回自动；mihomo API 照常返回它，嵌套状态解析用
+> 全量 `groupsProvider`，不受显示过滤影响。
 
 > `ss.conf` 是 `flclash.js` 到 Shadowrocket `.conf` 格式的移植版，共享同一套
 > 组名、规则顺序与 AI 专线成员结构，但受平台能力限制少了几项（无 loopback、

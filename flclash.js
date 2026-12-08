@@ -164,7 +164,11 @@ function main(config) {
     var members = regionMembers[r.key];
     regionPopulated[r.key] = members.length > 0 || hasProviders;
 
-    var autoGroup = { name: r.name + "-自动", type: "url-test", url: URL_TEST.url, interval: URL_TEST.interval, timeout: URL_TEST.timeout, lazy: URL_TEST.lazy, tolerance: r.key === "us" ? 50 : 20, "expected-status": 204 };
+    var autoGroup = { name: r.name + "-自动", type: "url-test", hidden: true, url: URL_TEST.url, interval: URL_TEST.interval, timeout: URL_TEST.timeout, lazy: URL_TEST.lazy, tolerance: r.key === "us" ? 50 : 20, "expected-status": 204 };
+    // hidden: true 让内层 -自动 组不出现在 FlClash 顶层组列表（proxies.dart:12
+    // 只显示 hidden == false 的组）。它仍是外层 select 的成员，仍可在地区组里
+    // 选回自动；mihomo 的 GET /proxies 也照常返回它，只是带 hidden 标记。
+    // 嵌套状态解析用的是 groupsProvider（全量），不受显示过滤影响。
     // 空地区必须用 include-all + 地区 filter，不能给空数组：parser.go:117 会拒绝
     // proxies 与 use 都为空的组（`use` or `proxies` missing），mihomo -t 直接失败。
     // include-all 匹配不到任何节点时，parser.go:112-114 把成员替换为 empty-fallback

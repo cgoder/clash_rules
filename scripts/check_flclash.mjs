@@ -204,6 +204,8 @@ for (const rn of REGIONS) {
   }
   if (!inner) regionBad.push(`缺内层组 ${rn}-自动`);
   else if (inner.type !== 'url-test') regionBad.push(`${rn}-自动 应为 url-test，实为 ${inner.type}`);
+  else if (inner.hidden !== true) regionBad.push(`${rn}-自动 应设 hidden: true，避免顶层列表重复`);
+  if (outer.hidden === true) regionBad.push(`${rn} 是入口组，不得 hidden`);
 }
 if (regionBad.length) {
   bad('region-two-layer', '地区组必须是「外层 select + 内层 -自动 url-test」', regionBad.join(' | '));
