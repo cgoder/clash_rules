@@ -10,8 +10,6 @@ DOMAIN-SUFFIX,cloudflare.com
 DOMAIN-SUFFIX,cloudflare-ai.com
 
 # proxy
-DOMAIN-SUFFIX,linux.do
-DOMAIN-SUFFIX,ldstatic.com
 DOMAIN-SUFFIX,anyrouter.top
 DOMAIN-SUFFIX,venlacy.com
 DOMAIN-SUFFIX,chybenzun.top

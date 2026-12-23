@@ -18,7 +18,9 @@ clash_rules/
 │   ├── check_config_sync.mjs      # 校验 clash.js / clashmi.yml 逻辑一致
 │   ├── check_flclash.mjs          # flclash.js 专项校验
 │   ├── check_ss_conf.mjs          # ss.conf 静态校验
-│   └── test_clash_js.mjs          # clash.js 行为回归测试
+│   ├── test_clash_js.mjs          # clash.js 行为回归测试
+│   ├── probe_policy_groups.py     # 换网络后的优选节点实测脚本
+│   └── test_probe_policy_groups.py # 优选节点脚本纯函数测试
 ├── rules/                         # 自定义规则
 │   ├── my_direct.list
 │   └── my_proxy.list
@@ -441,6 +443,55 @@ Shadowrocket 没有官方 `.conf` 语法规范，也没有 CLI 可以 `-t` 验�
 最容易错的是 `RULE-SET` 与 `DOMAIN-SET` 混用：blackmatrix7 同时提供
 `Xxx.list`（含规则类型）与 `Xxx_Domain.list`（纯域名表），加载错不会报错，
 只会静默丢弃整份规则集。
+
+### 优选节点实测（换网络后运行）
+
+```bash
+python3 scripts/probe_policy_groups.py --list-groups
+python3 scripts/probe_policy_groups.py --group 美国节点 --group 香港节点
+python3 scripts/probe_policy_groups.py --all-groups --formats json,md,html \
+  --out-dir temp/probe/current
+python3 scripts/test_probe_policy_groups.py
+```
+
+脚本把 `1 轮预热 + 22 轮采样` 的实测口径固化下来：
+只读当前 FlClash/mihomo 配置，在临时目录启动隔离 mihomo，为每个待测节点
+单独开一个 mixed 监听口（`listeners[].proxy` 直接钉死出站），统计成功率、
+中位/P90/最大延迟、抖动和出口信息，最后按 z-score 加权分排序。分数越低越好。
+
+**并发采样。** 每个节点有自己的端口，所以不用 selector、不用 controller，
+也不用排队：一轮里全部节点（按 `--concurrency` 分批）同时测。
+`--group 美国节点` 从 11 分钟降到 2–3 分钟，快 4.5 倍；同时省掉每次采样前
+的两次 controller 调用。
+
+**按轮采样，不按节点块。** 每轮覆盖全部节点一次，节点内串行、节点间并发。
+这保证所有节点在大致相同的时间窗口内被测，网络漂移变成共模误差。
+旧版先给每个节点跑完 10 次串行再轮换，早期测的节点和晚期测的节点不在
+同一时间窗口，反而会把漂移算进节点差异里。
+
+**按唯一节点采样，不按「组×节点」。** 同一节点在任何组里被选中，物理路径
+都相同，组只是纯间接层。当前配置下 `--all-groups` 有 13 组、428 个
+「组×节点」对，但只有 56 个唯一节点，去重后省掉约 7.6 倍请求。
+
+`--config` / `FLCLASH_CONFIG` 指定来源配置，`--mihomo` / `MIHOMO` 指定
+mihomo 可执行文件；默认自动发现。依赖 `python3 + PyYAML + curl + mihomo`。
+默认测 6 个地区组（去重后 46 个唯一节点），空组（当前韩国组）会显式写进
+`skipped`，不会静默跳过。
+
+耗时量级（默认 22 轮 / 并发 8）：`--group 美国节点`（9 节点）2–3 分钟；
+默认 6 组（46 节点 / 1012 次采样）6–9 分钟；`--all-groups`（56 节点）7–11 分钟。
+比旧版快 7–8 倍。嫌慢优先降 `--rounds`，其次调 `--concurrency`；
+轮数 <11 时 P90 会退化为最大值。
+
+> 排名不稳主要来自网络本身。同一命令连跑 3 次，单个节点的中位延迟极差中位数
+> 达 37%，远大于并发带来的差异（并发 6 的 P90 与抖动反而比串行基线更低）。
+> 所以别指望单次报告精确排序；现在一次只要几分钟，**跑 2–3 次看交集**比
+> 单次堆样本更可靠。
+
+采样每轮写一次 `partial.json`；Ctrl-C 会用已完成样本继续出报告，
+退出码 3。正常结束后 `partial.json` 自动删除。临时配置只含待测节点，
+进程退出即删除；报告只含白名单元数据，不写密码、UUID、订阅 URL 或完整
+proxy 定义。
 
 ### clash.js 回归测试
 
