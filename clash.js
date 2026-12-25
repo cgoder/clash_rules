@@ -921,13 +921,9 @@ function buildTunConfig() {
       "172.16.0.0/12",
       "100.64.0.0/10",
       "169.254.0.0/16",
-      // 10.0.0.0/8 必须排除在列表外：loopback-address 用的是 10.7.0.1，
-      // 一旦整段被排除，SideStore/LiveContainer 续签会失效。
-      // 同理不要加 10.7.0.0/24 或 10.7.0.1/32。
       "fc00::/7",
       "fe80::/10",
     ],
-    "loopback-address": ["10.7.0.1"],
     "dns-hijack": ["any:53", "tcp://any:53"],
   };
 }

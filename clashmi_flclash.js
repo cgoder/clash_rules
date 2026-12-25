@@ -109,7 +109,7 @@ const Compatible_With_Bettbox = { ruleOptionsEnable: true };
 // v2.1 变更（吸收 mihomoScript.js 优秀设计）：
 // - 区域正则升级：\bHK\b → (?<![A-Za-z])HKG?(?![A-Za-z]) 环视写法（兼容 HK01/东京JP 紧贴写法），
 //   并补充城市级关键词（美 11 城 / 日 3 城 / 台 2 城 / 新加坡狮城）
-// - TUN 增强：mtu / endpoint-independent-nat / route-exclude-cidr / loopback-address（clashmi.yml 细节）
+// - TUN 增强：mtu / endpoint-independent-nat / route-exclude-cidr（clashmi.yml 细节）
 // - Sniffer 全量开启（clashmi.yml force/skip-domain），受 OPTIONS.OVERRIDE_SNIFFER 控制
 // - 新增 gfw 兜底规则：未命中业务规则的被墙域名走一键代理
 // - hosts 优化：屏蔽 B 站 PCDN（mcdn.bilivideo.com 等 → 0.0.0.0）、修复谷歌商店下载
@@ -597,10 +597,7 @@ function main(config) {
     newConfig["external-ui"] = "ui";
     newConfig["external-ui-url"] = "https://v4.gh-proxy.org/https://github.com/Zephyruso/zashboard/releases/latest/download/dist.zip";
     newConfig["profile"] = { "store-selected": OPTIONS.STORE_SELECTED, "store-fake-ip": true };
-    // TUN：loopback-address 10.7.0.1 为 SideStore/LiveContainer 本机续签（免电脑、免 LocalDevVPN）必需，勿删；
-    // stack: gvisor + strict-route: false 对齐上游可用配置 tom-snow/Sidestore-ClashMi。
-    // 详见 README「SideStore / LiveContainer 续签依赖」。
-    if (OPTIONS.OVERRIDE_TUN) newConfig["tun"] = { enable: true, stack: "gvisor", mtu: 1300, "auto-route": true, "strict-route": false, "auto-redirect": true, "auto-detect-interface": true, "endpoint-independent-nat": true, "route-exclude-cidr": ["192.168.0.0/16","10.0.0.0/8","172.16.0.0/12","100.64.0.0/10","169.254.0.0/16","fc00::/7","fe80::/10"], "loopback-address": ["10.7.0.1"], "dns-hijack": ["any:53","tcp://any:53"] };
+    if (OPTIONS.OVERRIDE_TUN) newConfig["tun"] = { enable: true, stack: "gvisor", mtu: 1300, "auto-route": true, "strict-route": false, "auto-redirect": true, "auto-detect-interface": true, "endpoint-independent-nat": true, "route-exclude-cidr": ["192.168.0.0/16","10.0.0.0/8","172.16.0.0/12","100.64.0.0/10","169.254.0.0/16","fc00::/7","fe80::/10"], "dns-hijack": ["any:53","tcp://any:53"] };
     // sniffer（clashmi.yml 全量）：override-destination + force/skip-domain；结构已按 mihomo 标准 schema，规避此前的 _Map 类型问题
     if (OPTIONS.OVERRIDE_SNIFFER) newConfig["sniffer"] = { enable: true, "override-destination": true, "parse-pure-ip": true, "force-dns-mapping": true, sniff: { QUIC: { ports: [443, 8443] }, TLS: { ports: [443, 8443] }, HTTP: { ports: [80, "8080-8880"], "override-destination": true } }, "force-domain": ["+.netflix.com","+.nflxvideo.net","+.googlevideo.com","+.youtube.com","+.telegram.org","+.t.me","+.twitter.com","+.twimg.com","+.tiktok.com","+.amazonaws.com"], "skip-domain": ["+.apple.com","Mijia Cloud","dlg.io.mi.com","+.oray.com","+.sunlogin.net"] };
     // info 节点保留在 proxies（Info 组引用），但不进任何常规代理路径

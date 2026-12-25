@@ -28,10 +28,10 @@ At a glance:
 - `flclash.js`: a revised third-party generator script with its own naming
   scheme (节点选择 / AI专线 / 亚太智能优选) and rule set. It is unrelated to
   `clash.js` and is not checked by `scripts/check_config_sync.mjs`. It carries
-  its own SideStore baseline (`tun.loopback-address: 10.7.0.1` plus the three
-  Apple auth domains as explicit rules ahead of `apple-cn`), verified by
-  `scripts/check_flclash.mjs`. Validate with `mihomo -t` against both an
-  empty-proxy and a single-US-node sample after any edit.
+  its own Apple auth baseline (the three Apple auth domains as explicit rules
+  ahead of `apple-cn`), verified by `scripts/check_flclash.mjs`. Validate with
+  `mihomo -t` against both an empty-proxy and a single-US-node sample after any
+  edit.
 - `rules/my_direct.list`: custom direct rules.
 - `rules/my_proxy.list`: custom proxy rules (also carries the Apple
   authentication domains required by SideStore / LiveContainer).
@@ -123,15 +123,13 @@ At a glance:
   `scripts/check_config_sync.mjs` whitelists TUN keys and flags unknown ones.
 - `ss.conf`: Shadowrocket config produced by porting `flclash.js` to the
   `.conf` format. Shared group names, rule order and the `AI专线` member
-  structure, minus what the platform cannot do (no loopback reflection, no
-  PROCESS-NAME rules, no include-all group, no `empty-fallback`). Validate
-  with `scripts/check_ss_conf.mjs`; add `--remote` to verify the 12 rule-set
-  URLs actually contain rule types.
-- `tun.loopback-address` is `10.7.0.1` for SideStore / LiveContainer re-signing.
-  Never add `10.0.0.0/8`, `10.7.0.0/24` or `10.7.0.1/32` to
-  `route-exclude-address`; doing so removes the loopback from TUN and breaks
-  re-signing. Both `scripts/check_config_sync.mjs` and
-  `scripts/check_flclash.mjs` validate this.
+  structure, minus what the platform cannot do (no PROCESS-NAME rules, no
+  include-all group, no `empty-fallback`). Validate with
+  `scripts/check_ss_conf.mjs`; add `--remote` to verify the 12 rule-set URLs
+  actually contain rule types.
+- `tun.loopback-address` has been removed from all configs because FlClash's
+  Concord core (v0.9.6+) does not support it and emits a warning.
+  `scripts/check_flclash.mjs` guards against reintroducing it.
 - Apple auth domains (`gsa.apple.com`, `developerservices2.apple.com`,
   `gspe1-ssl.ls.apple.com`) need explicit proxy rules ahead of `apple-cn`.
   Relying on `geolocation-!cn` to pick them up works today only because the

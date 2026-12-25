@@ -153,34 +153,7 @@ function checkTunKeys(label, tun) {
       fail('tun-keys', `${label}: 未知的 tun 键 "${k}"${hint}`, k);
     }
   }
-  // loopback-address 必须不被 route-exclude-address 覆盖，否则 SideStore 续签失效
-  const loopbacks = tun['loopback-address'] || [];
-  const excludes = tun['route-exclude-address'] || [];
-  if (loopbacks.length && excludes.length) {
-    const toNet = s => {
-      const [net, bits] = String(s).split('/');
-      if (!bits) return null;
-      const oct = net.split('.').map(Number);
-      if (oct.length !== 4 || oct.some(n => Number.isNaN(n))) return null;
-      const ip = ((oct[0] << 24) >>> 0) + (oct[1] << 16) + (oct[2] << 8) + oct[3];
-      return { base: ip, mask: bits === '0' ? 0 : (0xffffffff << (32 - Number(bits))) >>> 0 };
-    };
-    for (const lb of loopbacks) {
-      const [ipStr] = String(lb).split('/');
-      const oct = ipStr.split('.').map(Number);
-      if (oct.length !== 4) continue;
-      // 只比较 IPv4 段，IPv6 段（fc00::/7 等）天然不覆盖 10.7.0.1
-      const ip = ((oct[0] << 24) >>> 0) + (oct[1] << 16) + (oct[2] << 8) + oct[3];
-      for (const ex of excludes) {
-        if (!String(ex).includes('.')) continue;
-        const n = toNet(ex);
-        if (n && ((ip & n.mask) >>> 0) === n.base) {
-          fail('tun-keys', `${label}: loopback-address ${ipStr} 被 route-exclude-address ${ex} 覆盖，续签会失效`, ex);
-        }
-      }
-    }
-  }
-  results.push({ id: 'tun-keys', title: `${label}: tun 键名与 loopback 排除范围有效`, ok: true, a: 'ok', b: null });
+  results.push({ id: 'tun-keys', title: `${label}: tun 键名有效`, ok: true, a: 'ok', b: null });
 }
 
 // clash.js 仅在 OVERRIDE_TUN=true 时注入 tun，这里直接调用其内部构造逻辑

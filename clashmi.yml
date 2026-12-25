@@ -31,7 +31,7 @@ external-controller: 127.0.0.1:9090
 secret: ""
 external-ui-url: https://v4.gh-proxy.org/https://github.com/Zephyruso/zashboard/releases/latest/download/dist-no-fonts.zip
 
-# TUN（SideStore / LiveContainer 免电脑续签依赖，勿删）
+# TUN
 tun:
   enable: true
   stack: gvisor
@@ -49,9 +49,6 @@ tun:
     - 169.254.0.0/16
     - fc00::/7
     - fe80::/10
-    # 10.0.0.0/8 与 10.7.0.0/24 必须排除在列表外，否则 10.7.0.1 会被移出 TUN，续签失效
-  loopback-address:
-    - 10.7.0.1
 
 # 嗅探
 sniffer:

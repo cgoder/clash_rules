@@ -515,10 +515,7 @@ function main(config) {
     newConfig["external-ui"] = "ui";
     newConfig["external-ui-url"] = "https://v4.gh-proxy.org/https://github.com/Zephyruso/zashboard/releases/latest/download/dist.zip";
     newConfig["profile"] = { "store-selected": OPTIONS.STORE_SELECTED, "store-fake-ip": true };
-    // TUN：loopback-address 10.7.0.1 为 SideStore/LiveContainer 本机续签（免电脑、免 LocalDevVPN）必需，勿删；
-    // stack: gvisor + strict-route: false 对齐上游可用配置 tom-snow/Sidestore-ClashMi。
-    // 详见 README「SideStore / LiveContainer 续签依赖」。
-    if (OPTIONS.OVERRIDE_TUN) newConfig["tun"] = { enable: true, stack: "gvisor", mtu: 1300, "auto-route": true, "strict-route": false, "auto-redirect": true, "auto-detect-interface": true, "endpoint-independent-nat": true, "route-exclude-cidr": ["192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12", "100.64.0.0/10", "169.254.0.0/16", "fc00::/7", "fe80::/10"], "loopback-address": ["10.7.0.1"], "dns-hijack": ["any:53", "tcp://any:53"] };
+    if (OPTIONS.OVERRIDE_TUN) newConfig["tun"] = { enable: true, stack: "gvisor", mtu: 1300, "auto-route": true, "strict-route": false, "auto-redirect": true, "auto-detect-interface": true, "endpoint-independent-nat": true, "route-exclude-cidr": ["192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12", "100.64.0.0/10", "169.254.0.0/16", "fc00::/7", "fe80::/10"], "dns-hijack": ["any:53", "tcp://any:53"] };
     if (OPTIONS.OVERRIDE_SNIFFER) newConfig["sniffer"] = { enable: true, "override-destination": true, "parse-pure-ip": true, "force-dns-mapping": true, sniff: { QUIC: { ports: [443, 8443] }, TLS: { ports: [443, 8443] }, HTTP: { ports: [80, "8080-8880"], "override-destination": true } }, "force-domain": ["+.netflix.com", "+.nflxvideo.net", "+.googlevideo.com", "+.youtube.com", "+.telegram.org", "+.t.me", "+.twitter.com", "+.twimg.com", "+.tiktok.com", "+.amazonaws.com"], "skip-domain": ["+.apple.com", "Mijia Cloud", "dlg.io.mi.com", "+.oray.com", "+.sunlogin.net"] };
     newConfig["proxies"] = [...DIRECT_PROXIES, ...filteredProxies];
     newConfig["proxy-groups"] = proxyGroups;

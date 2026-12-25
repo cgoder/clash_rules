@@ -2,7 +2,7 @@
 //
 // flclash.js 是独立的第三方生成脚本（组名 节点选择 / AI专线 / 亚太智能优选），
 // 不受 clash.js ⇄ clashmi.yml 一致性校验管辖，但它同样必须守住几条会静默
-// 失效的硬约束：SideStore 续签的 loopback、认证域名必须显式走代理、空组不得
+// 失效的硬约束：认证域名必须显式走代理、空组不得
 // 回退到 COMPATIBLE。
 //
 // 用法：node scripts/check_flclash.mjs
@@ -29,45 +29,16 @@ const results = [];
 const ok = (id, title) => results.push({ id, title, ok: true });
 const bad = (id, title, detail) => results.push({ id, title, ok: false, detail });
 
-// ------------------------------------------------------------
-// 1. SideStore / LiveContainer 续签：loopback 必须存在且不被排斥网段覆盖
-// ------------------------------------------------------------
-const LOOPBACK = '10.7.0.1';
 const tun = cfg.tun || {};
-const loopbacks = Array.isArray(tun['loopback-address']) ? tun['loopback-address'] : [];
-if (!loopbacks.includes(LOOPBACK)) {
-  bad('loopback', `tun.loopback-address 必须包含 ${LOOPBACK}`, JSON.stringify(loopbacks));
-} else {
-  ok('loopback', `tun.loopback-address 包含 ${LOOPBACK}`);
-}
-
-const toNet = s => {
-  const [net, bits] = String(s).split('/');
-  if (!bits) return null;
-  const oct = net.split('.').map(Number);
-  if (oct.length !== 4 || oct.some(n => Number.isNaN(n))) return null;
-  const ip = ((oct[0] << 24) >>> 0) + (oct[1] << 16) + (oct[2] << 8) + oct[3];
-  return { base: ip, mask: bits === '0' ? 0 : (0xffffffff << (32 - Number(bits))) >>> 0 };
-};
-
-const excludes = Array.isArray(tun['route-exclude-address']) ? tun['route-exclude-address'] : [];
-const [lbIp] = LOOPBACK.split('/');
-const lo = lbIp.split('.').map(Number);
-const loInt = ((lo[0] << 24) >>> 0) + (lo[1] << 16) + (lo[2] << 8) + lo[3];
-const covering = excludes.filter(ex => {
-  if (!String(ex).includes('.')) return false; // IPv6 段不覆盖 10.7.0.1
-  const n = toNet(ex);
-  return n && ((loInt & n.mask) >>> 0) === n.base;
-});
-if (covering.length) {
-  bad('loopback-exclude', `${LOOPBACK} 被 route-exclude-address 覆盖，续签会失效`, covering.join(', '));
-} else {
-  ok('loopback-exclude', `${LOOPBACK} 未被 route-exclude-address 覆盖`);
-}
 
 // ------------------------------------------------------------
-// 2. TUN 键名：mihomo 对未知键静默忽略
+// 1. TUN 键名：mihomo 对未知键静默忽略；FlClash Concord 内核忽略 loopback-address
 // ------------------------------------------------------------
+if ('loopback-address' in tun) {
+  bad('no-loopback', 'tun.loopback-address 已被移除（Concord 内核不支持）', JSON.stringify(tun['loopback-address']));
+} else {
+  ok('no-loopback', 'tun.loopback-address 已移除');
+}
 const KNOWN_TUN_KEYS = new Set([
   'enable', 'stack', 'device', 'mtu', 'gso', 'gso-max-size',
   'auto-route', 'auto-redirect', 'auto-detect-interface', 'strict-route',

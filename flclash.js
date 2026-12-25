@@ -441,16 +441,10 @@ function main(config) {
     stack: "mixed",
     "auto-route": true,
     "auto-detect-interface": true,
-    // SideStore / LiveContainer 免电脑续签：把 10.7.0.1 当回环地址，
-    // 让 App 连本机 10.7.0.1 的 lockdown 通道在设备内部自环，替代 LocalDevVPN。
-    // 该键只声明地址，真正的反射由 sing-tun 各栈自行处理（system / mixed /
-    // gvisor / mipstack 均有判定），所以 stack 不必改成 gvisor。
-    "loopback-address": ["10.7.0.1"],
-    // 严格路由会强制劫持本地/内网流量，易导致自环失败。
+    // 严格路由会强制劫持本地/内网流量，保持关闭以免影响局域网与自环通信。
     "strict-route": false,
     "dns-hijack": ["any:53", "tcp://any:53"],
-    // 10.0.0.0/8 与 10.7.0.0/24 必须排除在列表外：loopback 用的是 10.7.0.1，
-    // 一旦整段被排除，续签会失效。100.64.0.0/10 仍保留（运营商级 NAT）。
+    // 100.64.0.0/10 保留（运营商级 NAT）。
     "route-exclude-address": [
       "192.168.0.0/16", "172.16.0.0/12", "100.64.0.0/10",
       "169.254.0.0/16", "fc00::/7", "fe80::/10"

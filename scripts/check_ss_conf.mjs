@@ -179,15 +179,6 @@ for (const { line } of S['General'] ?? []) {
   if (eq > 0) gen.set(line.slice(0, eq).trim(), line.slice(eq + 1).trim());
 }
 
-// skip-proxy / tun-excluded-routes 里若有 10.7.0.1，会与 SideStore 续签冲突
-const bypass = (gen.get('skip-proxy') ?? '') + ',' + (gen.get('tun-excluded-routes') ?? '');
-const hasLoopbackExact = /(^|,)\s*10\.7\.0\.1(\/\d+)?\s*(,|$)/.test(bypass);
-if (hasLoopbackExact) {
-  bad('loopback', '10.7.0.1 被 skip-proxy / tun-excluded-routes 精确排除');
-} else {
-  ok('loopback', 'loopback 未被精确排除（Shadowrocket 本身不支持 loopback 反射，见文件头注释）');
-}
-
 const blockQuic = gen.get('block-quic');
 if (blockQuic && !['all-proxy', 'all', 'always-allow'].includes(blockQuic)) {
   bad('block-quic', `block-quic 取值非法: ${blockQuic}`, '可选 all-proxy / all / always-allow');

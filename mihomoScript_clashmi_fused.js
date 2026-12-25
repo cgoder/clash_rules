@@ -1770,9 +1770,6 @@ function main(config) {
     interval: 60,
   };
 
-  // TUN：loopback-address 10.7.0.1 为 SideStore/LiveContainer 本机续签（免电脑、免 LocalDevVPN）必需，勿删；
-  // stack: gvisor + strict-route: false 对齐上游可用配置 tom-snow/Sidestore-ClashMi。
-  // 详见 README「SideStore / LiveContainer 续签依赖」。
   newConfig['tun'] = {
     enable: true,
     stack: 'gvisor',
@@ -1783,7 +1780,6 @@ function main(config) {
     'auto-detect-interface': true,
     'endpoint-independent-nat': true,
     'route-exclude-cidr': ['192.168.0.0/16', '10.0.0.0/8', '172.16.0.0/12', '100.64.0.0/10', '169.254.0.0/16', 'fc00::/7', 'fe80::/10'],
-    'loopback-address': ['10.7.0.1'],
     'dns-hijack': ['any:53', 'tcp://any:53'],
   };
 
