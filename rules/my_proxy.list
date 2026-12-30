@@ -2,6 +2,14 @@
 DOMAIN,gsa.apple.com
 DOMAIN,developerservices2.apple.com
 DOMAIN,gspe1-ssl.ls.apple.com
+
+# Apple 大文件下载、搜索建议例外、Private Relay
+DOMAIN-SUFFIX,blobstore.apple.com
+DOMAIN,api-glb-sea.smoot.apple.com
+DOMAIN-SUFFIX,apple-dns.net
+DOMAIN,mask.icloud.com
+DOMAIN,mask-h2.icloud.com
+DOMAIN,mask-api.icloud.com
 # STUN
 DOMAIN,stun.voip.blackberry.com
 

@@ -31,3 +31,17 @@ DOMAIN-SUFFIX,litta.ai
 
 DOMAIN-SUFFIX,020100.xyz
 DOMAIN-SUFFIX,ts.net
+
+# Apple 构建上传链路（实测直连稳定，避免落入 geolocation-not-cn）
+DOMAIN-SUFFIX,appstoreconnect.apple.com
+DOMAIN,contentdelivery.itunes.apple.com
+DOMAIN,contentdelivery01.itunes.apple.com
+DOMAIN,contentdelivery02.itunes.apple.com
+DOMAIN,iosapps.itunes.apple.com
+
+# Apple 推送、中文 Siri、账号认证（直连稳定）
+DOMAIN-SUFFIX,push.apple.com
+DOMAIN-SUFFIX,push-apple.com.akadns.net
+DOMAIN-SUFFIX,siri.apple.com
+DOMAIN,idmsa.apple.com
+DOMAIN,account.apple.com
