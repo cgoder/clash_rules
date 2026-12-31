@@ -22,7 +22,7 @@ const SRC = fs.readFileSync(path.join(repo, 'clash.js'), 'utf8');
 function load() {
   const sb = { console: { log() {} } };
   vm.createContext(sb);
-  new vm.Script(SRC + '\n;__api={main,OPTIONS,ruleOptionsEnable,classifyNode,REGION_DEFINITIONS};', { filename: 'clash.js' })
+  new vm.Script(SRC + '\n;__api={main,OPTIONS,ruleOptionsEnable,classifyNode,REGION_DEFINITIONS,INVALID_PROXY_RE};', { filename: 'clash.js' })
     .runInContext(sb);
   return sb.__api;
 }
@@ -363,6 +363,147 @@ check('SVC-3', 'GitHub / YouTube 走代理组，不被国内兜底截走', () =>
 });
 
 // ============================================================
+// Clash（Apple 版）适配：代理集合 / DNS 补丁 / 顶层基线
+// ============================================================
+check('PROV-1', '仅有 proxy-providers（无 inline proxies）不报错，改用 include-all + filter', () => {
+  const api = load();
+  const out = api.main({
+    'proxy-providers': { Sub: { type: 'http', url: 'https://example.com/sub.yaml' } },
+    proxies: [],
+    'proxy-groups': [], rules: [],
+  });
+  const g = n => out['proxy-groups'].find(x => x.name === n);
+  // 10 大地区组恒定生成，节点由内核按 filter 归组
+  for (const r of api.REGION_DEFINITIONS) {
+    const auto = g(`${r.name}-自动选择`);
+    assert(auto, `${r.name}-自动选择 未生成`);
+    assert(auto['include-all'] === true, `${r.name}-自动选择 缺少 include-all`);
+    assert(typeof auto.filter === 'string' && auto.filter.length > 0, `${r.name}-自动选择 缺少 filter`);
+    assert(auto['exclude-filter'] === api.INVALID_PROXY_RE.source, `${r.name}-自动选择 exclude-filter 应排除硬噪音`);
+    assert(g(r.name)['include-all'] === true, `${r.name} 缺少 include-all`);
+  }
+  const other = g('其他节点');
+  assert(other['include-all'] === true && other.filter, '其他节点 应使用 include-all + filter');
+  const fb = g('兜底自动选择');
+  assert(fb['include-all'] === true && fb['exclude-filter'], '兜底自动选择 应使用 include-all + 硬噪音 exclude-filter');
+  // 场景组默认出口与成员必须自洽
+  // 地区未知时不能指向可能为空的地区组：空 url-test 组 empty-fallback: REJECT，
+  // 而 fallback 组把 REJECT 当 alive，会卡在 REJECT 不降级（1.19.29 实测）
+  const ai = g('AI');
+  assert(ai.type === 'select' && ai['default-selected'] === '默认代理',
+    `代理集合模式下 AI 应为 select 且默认默认代理，实际 ${ai.type}/${ai['default-selected']}`);
+  assert(ai.proxies.includes('美国'), `AI 成员应保留美国组以便手动钉死: ${JSON.stringify(ai.proxies)}`);
+  assert(g('默认代理').proxies[0] === '兜底自动选择', `默认代理 首位应为兜底自动选择，实际 ${g('默认代理').proxies[0]}`);
+  assert(g('手动选择').proxies[0] === '兜底自动选择', `手动选择 首位应为兜底自动选择，实际 ${g('手动选择').proxies[0]}`);
+  assert(g('Google')['default-selected'] === '默认代理', `Google 默认应降级为默认代理，实际 ${g('Google')['default-selected']}`);
+  assert(g('漏网之鱼')['default-selected'] === '默认代理', '漏网之鱼 应指向默认代理');
+  const bad = out['proxy-groups'].filter(x => x['default-selected'] && !x.proxies.includes(x['default-selected']));
+  assert(bad.length === 0, `default-selected 不在成员内: ${bad.map(x => x.name).join(', ')}`);
+  // include-all 组不得被当成空组覆盖掉
+  assert(!out['proxy-groups'].some(x => x['include-all'] && x.proxies && x.proxies.length === 1 && x.proxies[0] === 'REJECT'),
+    'include-all 组被空组治理误改写为 [REJECT]');
+  return `${out['proxy-groups'].length} 组（含 10 地区），全部由内核 filter 分组`;
+});
+
+check('PROV-2', '代理集合与 inline 节点共存：inline 节点仍被治理，仍走 filter 分组模式', () => {
+  const api = load();
+  const out = api.main({
+    'proxy-providers': { Sub: { type: 'http', url: 'https://example.com/sub.yaml' } },
+    proxies: [mk('香港 01'), mk('剩余流量：100GB')],
+    'proxy-groups': [], rules: [],
+  });
+  const names = out.proxies.map(p => p.name);
+  assert(names.some(n => n.includes('香港 01')), `inline 节点丢失: ${names.join(' | ')}`);
+  assert(!names.some(n => n.includes('剩余流量')), 'inline 硬噪音未被过滤');
+  assert(out['proxy-groups'].find(g => g.name === '香港').filter, '有 inline 节点时地区组仍应走 include-all + filter');
+  return `inline 节点 ${names.length} 个保留并归一化`;
+});
+
+check('PROV-4', '代理集合 + 分流组添加所有节点：场景组 include-all 也要挡硬噪音', () => {
+  const api = load();
+  api.ruleOptionsEnable['分流组添加所有节点'] = true;
+  const out = api.main({
+    'proxy-providers': { Sub: { type: 'http', url: 'https://example.com/sub.yaml' } },
+    proxies: [], 'proxy-groups': [], rules: [],
+  });
+  for (const name of ['AI', 'Google', 'YouTube', 'Microsoft', 'Apple']) {
+    const g = out['proxy-groups'].find(x => x.name === name);
+    assert(g['include-all'] === true, `${name} 缺少 include-all`);
+    assert(g['exclude-type'] === 'DIRECT', `${name} 缺少 exclude-type: DIRECT`);
+    assert(g['exclude-filter'] === api.INVALID_PROXY_RE.source, `${name} 缺少硬噪音 exclude-filter`);
+  }
+  return '场景组 include-all 同时带 exclude-type 与硬噪音 exclude-filter';
+});
+
+check('PROV-3', '既无 proxies 又无 proxy-providers 时仍抛错', () => {
+  const api = load();
+  let threw = false;
+  try { api.main({ proxies: [], 'proxy-groups': [], rules: [] }); } catch (e) { threw = true; }
+  assert(threw, '空节点且无代理集合时应抛出明确错误');
+  return '仍抛出「未找到任何可用代理节点」';
+});
+
+check('DNS-1', '配置未声明 dns 时仍注入节点解析器补丁（Clash DNS 恒开）', () => {
+  const { out } = run([mk('🇭🇰 香港 01')]);
+  const psn = out.dns?.['proxy-server-nameserver'] || [];
+  assert(psn.length >= 4, `proxy-server-nameserver 未注入: ${JSON.stringify(psn)}`);
+  assert(psn.includes('system'), 'proxy-server-nameserver 应保留 system 兜底');
+  assert(Array.isArray(out.dns['default-nameserver']) && !out.dns['default-nameserver'].includes('system'),
+    'default-nameserver 必须为纯 IP');
+  return `无 dns 段也注入 ${psn.length} 条节点解析器`;
+});
+
+check('DNS-2', 'dns.enable: false 不能阻止补丁（Clash 忽略该值）', () => {
+  const { out } = run([mk('🇭🇰 香港 01')], { dns: { enable: false, nameserver: ['https://doh.pub/dns-query'] } });
+  assert(Array.isArray(out.dns['proxy-server-nameserver']), 'dns.enable=false 时补丁被跳过');
+  assert(out.dns.nameserver[0] === 'https://doh.pub/dns-query', '既有 nameserver 被覆盖');
+  return 'dns.enable=false 下补丁仍生效，其余字段保留';
+});
+
+check('BASE-1', 'Clash 顶层基线补齐，且不覆盖已有值', () => {
+  const def = run([mk('🇭🇰 香港 01')]).out;
+  assert(def['tcp-concurrent'] === true, 'tcp-concurrent 默认应补 true');
+  assert(def.ipv6 === false, 'ipv6 默认应补 false');
+  assert(def['log-level'] === 'warning', 'log-level 默认应补 warning');
+  assert(def.profile?.['store-selected'] === true, 'profile.store-selected 默认应补 true');
+  assert(def.profile?.['store-fake-ip'] === true, 'profile.store-fake-ip 默认应补 true');
+  const keep = run([mk('🇭🇰 香港 01')], {
+    ipv6: true, 'tcp-concurrent': false, 'log-level': 'info',
+    profile: { 'store-selected': false, 'store-fake-ip': false },
+  }).out;
+  assert(keep.ipv6 === true && keep['tcp-concurrent'] === false && keep['log-level'] === 'info', '显式顶层值被覆盖');
+  assert(keep.profile['store-selected'] === false && keep.profile['store-fake-ip'] === false, '显式 profile 值被覆盖');
+  const off = run([mk('🇭🇰 香港 01')], {}, { STORE_SELECTED: false }).out;
+  assert(off.profile['store-selected'] === false, 'OPTIONS.STORE_SELECTED=false 未生效');
+  return '缺省补齐 / 显式保留 / OPTIONS 开关生效';
+});
+
+check('TUN-1', '默认不注入 tun：输入无 tun 则产物无 tun，输入有 tun 原样透传', () => {
+  const api = load();
+  const bare = api.main({ proxies: [mk('🇭🇰 香港 01')], 'proxy-groups': [], rules: [] });
+  assert(bare.tun === undefined, `默认不得注入 tun，实际 ${JSON.stringify(bare.tun)}`);
+  const given = { enable: true, stack: 'mixed', 'auto-route': true };
+  const passed = api.main({ proxies: [mk('🇭🇰 香港 01')], 'proxy-groups': [], rules: [], tun: given });
+  assert(JSON.stringify(passed.tun) === JSON.stringify(given), '输入 tun 被改写（应原样透传）');
+  return 'OVERRIDE_TUN=false：不写 tun，也不改写客户端给的 tun';
+});
+
+check('BASE-2', '顶层基线跟随 dns.ipv6 且可通过 OPTIONS 关闭', () => {
+  const v6 = run([mk('🇭🇰 香港 01')], { dns: { enable: true, ipv6: true } }).out;
+  assert(v6.ipv6 === true, `dns.ipv6=true 时 ipv6 应补 true（避免半残 IPv6），实际 ${v6.ipv6}`);
+  const off = run([mk('🇭🇰 香港 01')], {}, {
+    ENSURE_TCP_CONCURRENT: false, ENSURE_IPV6: false, ENSURE_LOG_LEVEL: false,
+  }).out;
+  assert(off['tcp-concurrent'] === undefined, 'ENSURE_TCP_CONCURRENT=false 仍被补齐');
+  assert(off.ipv6 === undefined, 'ENSURE_IPV6=false 仍被补齐');
+  assert(off['log-level'] === undefined, 'ENSURE_LOG_LEVEL=false 仍被补齐');
+  // OVERRIDE_DNS=true 会整体替换 dns（ipv6: false），顶层 ipv6 必须跟随而不是反转
+  const ov = run([mk('🇭🇰 香港 01')], { dns: { enable: true, ipv6: true } }, { OVERRIDE_DNS: true }).out;
+  assert(ov.ipv6 === false && ov.dns.ipv6 === false, `OVERRIDE_DNS 下 ipv6 应与新 dns.ipv6 一致，实际 ${ov.ipv6}/${ov.dns.ipv6}`);
+  return 'dns.ipv6 → ipv6 跟随；三个开关可独立关闭；OVERRIDE_DNS 跟随新 dns';
+});
+
+// ============================================================
 // 内核级校验（MIHOMO=1 时执行）
 // ============================================================
 if (process.env.MIHOMO) {
@@ -371,6 +512,10 @@ if (process.env.MIHOMO) {
     'P0-2': () => run([mk('香港'), mk('中转', { 'dialer-proxy': '香港' })]).out,
     'P0-4': () => run([mk('DIRECT | 仅IPv4'), mk('香港 01')]).out,
     'P0-5': () => run([mk('FRA-01 法兰克福'), mk('🇺🇸 香港 01'), mk('KR01'), mk('LAX01')]).out,
+    'PROV': () => load().main({
+      'proxy-providers': { Sub: { type: 'inline', payload: [mk('🇭🇰 香港 01'), mk('🇺🇸 美国 01'), mk('🇯🇵 日本 01')] } },
+      proxies: [], 'proxy-groups': [], rules: [],
+    }),
   };
   for (const [id, build] of Object.entries(kernelCases)) {
     check(`${id}-kernel`, `${id} 生成配置通过 mihomo -t`, () => {

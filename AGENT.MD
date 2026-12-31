@@ -148,6 +148,36 @@ At a glance:
 - In `clash.js`, policy group `default-selected` must always name a real member
   of that group. mihomo silently falls back to the first member when it does
   not, which changes routing without any error.
+- In `clash.js`, a config delivered only through `proxy-providers` (Clash
+  「节点来源」) makes node names invisible to the script. `main()` must keep
+  working with empty `proxies`: region groups then emit `include-all` + `filter`
+  (regex built by `buildRegionFilter`, same shape as `clashmi.yml`) plus
+  `exclude-filter` for hard noise, and groups carrying `include-all` / `use`
+  must never be treated as empty groups (`REJECT` placeholder) by step 3.
+  `scripts/check_config_sync.mjs` compares this provider-mode output against
+  `clashmi.yml` as well (types, defaults, health checks, include-all/filter/
+  exclude-filter/exclude-type/hidden/empty-fallback and member lists).
+- Provider mode cannot know which regions exist, and mihomo treats `REJECT` as
+  alive, so a fallback group whose first member is an empty region group
+  (`美国-自动选择` with `empty-fallback: REJECT`) sticks on `REJECT` forever.
+  Hence in provider mode (and therefore in `clashmi.yml`): 默认代理 / 手动选择
+  put `兜底自动选择` first; `us` scenario defaults fall back to `默认代理`; the
+  AI group becomes `select` with `default-selected: 默认代理` while keeping
+  `美国` as a member for manual pinning (explicit mode keeps AI as fallback
+  with first member `美国-自动选择`). By default AI follows 默认代理 →
+  兜底自动选择 (subscription order), so pin `美国` when OpenAI/Claude must not
+  exit through HK.
+- In `clash.js`, the DNS `proxy-server-nameserver` patch is unconditional
+  (no `dns.enable === true` gate): Clash keeps DNS on while connected and
+  ignores `dns.enable: false`, so the old guard silently disabled the patch.
+  The log line still distinguishes dns absent / `enable: true` / `enable: false`
+  so non-Clash users are not told the fields are active when their DNS is off.
+- Clash (Apple app) owns TUN and DNS switches. Keep `OPTIONS.OVERRIDE_TUN` and
+  `OPTIONS.OVERRIDE_DNS` false and do not write `tun.enable` / `dns.enable` in
+  generated output; only fill top-level keys that are absent (`ipv6: false`,
+  `tcp-concurrent: true`, `log-level: warning`, `profile.store-*`).
+  `clashmi.yml` likewise carries no `tun:` block (clients toggle TUN in their
+  own UI); `scripts/check_config_sync.mjs` fails if the block comes back.
 - In `clash.js`, a node name must not collide with `DIRECT`, `REJECT`, `PASS`,
   `COMPATIBLE`, `GLOBAL`, the injected `DIRECT | 仅IPv4` proxy, or any policy
   group name. mihomo fails the whole profile with a duplicate-name error.

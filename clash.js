@@ -46,6 +46,25 @@ const Compatible_With_Bettbox = { ruleOptionsEnable: true };
 //    https 测速的 TLS 握手会计入延迟（URLTest 的 start 在 DialContext 之前），
 //    这正是「https 灵敏度差」的根因；unified-delay 用同连接第二条请求计时剥离握手，
 //    兼得 https 的防劫持与 http 的低开销。
+//
+// 2026-12 修订：针对 Clash（Apple 版，clash.md 文档 Clash Core）适配：
+// 依据 https://clash.md/zh/guide/config/best-practice 与配置参考字段表（iOS/macOS/tvOS 三列）：
+// 1. TUN / DNS 开关由客户端管理（best-practice「不用写的：TUN 和控制器」）：
+//    tun.enable / tun.stack / dns.enable 在 Clash 里属「受管理 / 有限制」——
+//    tun.enable: false 关不掉隧道，tun.stack 自 1.0.16 起不生效，dns.enable: false 不会关闭 DNS。
+//    因此 OPTIONS.OVERRIDE_TUN / OVERRIDE_DNS 保持 false，不写这些开关。
+// 2. DNS 补丁不再依赖 dns.enable === true：
+//    Clash 连接期间 DNS 恒开，配置里没有 dns.enable 不代表 DNS 关闭。
+//    旧守卫会让 Clash app 下「节点域名解析器兜底」整体失效，并打出误导性告警。
+// 3. 支持代理集合（proxy-providers / 节点来源）：
+//    Clash「添加订阅链接」默认把节点放进代理集合，脚本阶段看不到节点名，
+//    旧实现直接 throw「未找到任何可用代理节点」导致整份覆写失败。
+//    现改用 include-all + filter 让内核分组（与 clashmi.yml / flclash.js 同一套做法）。
+// 4. Clash 默认值对齐（仅在配置未声明时补齐，不覆盖已有值）：
+//    ipv6: false（与 dns.ipv6 默认 false 一致，避免半残 IPv6）、tcp-concurrent: true（并发拨号）、
+//    log-level: warning（日常降噪）、profile.store-selected / store-fake-ip（Clash 未填写默认 true）。
+// 5. unified-delay 在 Clash 上缺省即为 true（文档：未填写时默认 true，写 false 会保留），
+//    ENSURE_UNIFIED_DELAY 只是把它显式化，兼容其他客户端。
 // ============================================================
 
 // 运行时控制开关
@@ -66,10 +85,21 @@ const OPTIONS = {
   // 2231ms → 308ms（与 http:// 的 286ms 持平），且保留 HTTPS 的防劫持能力。
   // 客户端已声明该键时不动（尊重用户在 UI 里的选择）。
   ENSURE_UNIFIED_DELAY: true,
+  // 顶层基线补齐开关（都只在配置未声明对应键时生效，设 false 则不补）：
+  // - tcp-concurrent: true：多解析地址并发拨号（clash.md best-practice 模板推荐）
+  // - ipv6: 默认补 false；若生效的 dns.ipv6 === true 则跟随补 true，
+  //   避免「AAAA 能解析但 IPv6 拨号被禁」的半残态（IPv6-only 节点会拨不通）
+  // - log-level: warning（日常降噪；排查时可改 info 或把该选项置 false）
+  ENSURE_TCP_CONCURRENT: true,
+  ENSURE_IPV6: true,
+  ENSURE_LOG_LEVEL: "warning",
   OVERRIDE_SNIFFER: false,
   LOG_VERBOSE: true,
-  // false 避免记住死节点（BettBox / Mihomo 最佳实践）
-  STORE_SELECTED: false,
+  // profile.store-selected（配置未声明时生效）：
+  // Clash 文档：未填写时默认 true；best-practice 最小模板也写 store-selected: true。
+  // 这里显式补齐以与其他客户端一致，避免「重启后手动选的节点丢失」。
+  // 改成 false 可关闭持久化（代价：每次重载配置都回到各组默认出口）。
+  STORE_SELECTED: true,
 };
 
 // 用户可调业务开关（BettBox 面板勾选联动）
@@ -512,13 +542,33 @@ const BASE_RULE_PROVIDERS = {
   },
 };
 
+// ===== 代理集合（proxy-providers）模式的 filter 正则 =====
+// Clash 等客户端把订阅节点放在「节点来源 / 代理集合」里，节点名在脚本阶段不可见，
+// 只能把筛选交给内核：include-all + filter / exclude-filter。
+// 正则口径与 scripts/gen_clashmi.mjs 生成的静态 YAML filter 保持一致：
+//   首位非他国国旗的负向先行断言近似 classifyNode 的「国旗优先」，再叠加本地区全部别名。
+// 实测 mihomo 1.19.29 的组 filter 引擎支持前后瞻（lookahead / lookbehind），
+// 因此无歧义国家码的 (?<![A-Za-z]) 写法可沿用。
+const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function buildRegionFilter(reg) {
+  const foreign = REGION_DEFINITIONS.filter(r => r.code !== reg.code).map(r => escapeRe(r.flag)).join("|");
+  return `^(?i)(?!(?:${foreign}))(?=.*${reg.re.source}).*$`;
+}
+// 其他节点：没有任何 10 大地区标识的节点（DIRECT 类型由组的 exclude-type: DIRECT 另行排除）
+const OTHER_NODE_FILTER = `^(?i)(?!.*(?:${REGION_DEFINITIONS.map(d => d.re.source).join("|")})).*$`;
+// 硬噪音（剩余流量 / 套餐到期 等）必须在内核侧也挡掉，
+// 否则它们会按名称里的地区词混进地区组。软噪音不在此层排除：
+// 带国旗/地区标识的有效节点（如「🇹🇷 土耳其 官网」）不能被营销词误杀（P0-3）。
+const PROVIDER_EXCLUDE_HARD_NOISE = INVALID_PROXY_RE.source;
+
 // 构建策略组
-function buildProxyGroups(allProxyNames, log = () => {}) {
+function buildProxyGroups(allProxyNames, log = () => {}, options = {}) {
+  const providerMode = !!options.providerMode;
   const genAuto = ruleOptionsEnable["生成地区自动选择组"];
   const hideManual = ruleOptionsEnable["隐藏地区手动选择组"];
   const addAllNodes = ruleOptionsEnable["分流组添加所有节点"];
 
-  // 1. 节点地区分类聚合
+  // 1. 节点地区分类聚合（代理集合模式下节点名不可见，此步为空）
   const byRegion = new Map();
   const otherNodes = [];
   const existingAutoNames = [];
@@ -532,10 +582,44 @@ function buildProxyGroups(allProxyNames, log = () => {}) {
     if (regions.length === 0) otherNodes.push(n);
   }
 
-  // 2. 动态构建活跃地区组（按需生成，无节点不生成）
+  // 2. 构建地区组
   const groups = [];
   const activeRegionNames = [];
   for (const reg of REGION_DEFINITIONS) {
+    if (providerMode) {
+      // 代理集合模式：10 个地区组恒定生成（与 clashmi.yml 一致），由内核按 filter 归组。
+      // 空地区由 empty-fallback: REJECT 兜住，不会静默直连；真配到节点后自动接住。
+      const autoName = `${reg.name}-自动选择`;
+      const filter = buildRegionFilter(reg);
+      const selectProxies = [];
+      if (genAuto) {
+        groups.push({
+          name: autoName,
+          ...UT_BASE,
+          "include-all": true,
+          filter,
+          "exclude-filter": PROVIDER_EXCLUDE_HARD_NOISE,
+          icon: reg.icon,
+        });
+        selectProxies.push(autoName);
+        existingAutoNames.push(autoName);
+      }
+      selectProxies.push(FALLBACK_GROUP_NAME);
+      groups.push({
+        name: reg.name,
+        type: "select",
+        ...SELECT_BASE_OPTION,
+        proxies: selectProxies,
+        "include-all": true,
+        filter,
+        "exclude-filter": PROVIDER_EXCLUDE_HARD_NOISE,
+        icon: reg.icon,
+        "exclude-type": "DIRECT",
+        ...(hideManual ? { hidden: true } : {}),
+      });
+      activeRegionNames.push(reg.name);
+      continue;
+    }
     const nodes = byRegion.get(reg.name) || [];
     if (nodes.length === 0) continue;
     const autoName = `${reg.name}-自动选择`;
@@ -571,19 +655,28 @@ function buildProxyGroups(allProxyNames, log = () => {}) {
     name: "其他节点",
     type: "select",
     ...SELECT_BASE_OPTION,
-    proxies: otherNodes,
+    ...(providerMode
+      ? { "include-all": true, filter: OTHER_NODE_FILTER, "exclude-filter": PROVIDER_EXCLUDE_HARD_NOISE }
+      : { proxies: otherNodes }),
     icon: ICON.Other,
     "exclude-type": "DIRECT",
   });
   activeRegionNames.push("其他节点");
 
   // 4. 核心系统聚合组
+  // ⚠️ 代理集合模式（providerMode）：10 个地区组恒存在，但「哪个地区真有节点」内核才知道。
+  //    select 组未指定 default-selected 时取 proxies[0]，若排首位的是空地区组：
+  //    XX-自动选择（include-all+filter 未命中）→ empty-fallback: REJECT，实测 mihomo 1.19.29
+  //    会把 REJECT 当合法出口，导致默认链路 漏网之鱼 → 默认代理 → 空地区 → REJECT 全黑。
+  //    所以 provider 模式把「兜底自动选择」排第一（它扫全部节点，不会因缺某个地区而空）。
+  //    显式模式（地区组按需生成）保持不变：activeRegionNames 里每个地区都有节点。
+  const defaultOrder = providerMode ? [FALLBACK_GROUP_NAME, ...activeRegionNames] : [...activeRegionNames, FALLBACK_GROUP_NAME];
   const manualProxies = ruleOptionsEnable["手动选择"] ? [...activeRegionNames] : [];
   groups.unshift({
     name: "默认代理",
     type: "select",
     ...SELECT_BASE_OPTION,
-    proxies: [...activeRegionNames, FALLBACK_GROUP_NAME],
+    proxies: defaultOrder,
     icon: ICON.Proxy,
   });
   groups.unshift({
@@ -592,7 +685,9 @@ function buildProxyGroups(allProxyNames, log = () => {}) {
     ...SELECT_BASE_OPTION,
     // 与「默认代理」对齐：地区组全部失效时仍要有出口。
     // 此前只有地区组，地区组集体失败时该组无可用成员。
-    proxies: manualProxies.length ? [...manualProxies, FALLBACK_GROUP_NAME] : ["国内直连"],
+    proxies: manualProxies.length
+      ? (providerMode ? [FALLBACK_GROUP_NAME, ...manualProxies] : [...manualProxies, FALLBACK_GROUP_NAME])
+      : ["国内直连"],
     icon: ICON.Manual,
   });
   groups.unshift({
@@ -610,6 +705,14 @@ function buildProxyGroups(allProxyNames, log = () => {}) {
   // Microsoft/Apple 会从「国内直连」变成走第一个境外节点，AI 也不再优先美国。
   // 因此组引用与节点始终并存：组引用负责语义默认值，裸节点负责用户直选。
   const usName = activeRegionNames.includes("美国") ? "美国" : null;
+  // usDefault：场景组的「美国优先」默认值。
+  // 代理集合模式下 美国 组恒存在但可能为空（无美国节点时 美国-自动选择 = [REJECT]，
+  // 而 fallback 组又把 REJECT 视为 alive，因此把 美国-自动选择 放首位会永久卡在 REJECT）。
+  // 所以 provider 模式的 us 默认值退回 null → 场景组默认走「默认代理」（其首位是兜底自动选择）。
+  const usDefault = providerMode ? null : usName;
+  if (providerMode) {
+    log("ℹ️ 代理集合模式：默认出口改指「默认代理/兜底自动选择」，AI 及场景组默认跟「默认代理」，避免指向空地区组后落到 REJECT。如需固定美国，在「AI」/「Google」等场景组或「默认代理」里手动选「美国」。");
+  }
   // 场景组成员按「该业务默认是否直连」分两类：
   //   代理型（AI / Google / YouTube / OneDrive / GitHub）：只给代理类出口。
   //     此前一律附带「国内直连」，等于给境外业务开了一个一键裸连按钮，
@@ -630,28 +733,43 @@ function buildProxyGroups(allProxyNames, log = () => {}) {
     if (!ruleOptionsEnable[svc.sw]) continue;
     const g = svc.group;
     const isFallback = g.type === "fallback";
-    let def = g.def === "us" ? usName : (g.def === "default" ? "默认代理" : g.def);
+    let def = g.def === "us" ? usDefault : (g.def === "default" ? "默认代理" : g.def);
     // usName 缺失（订阅里没有美国节点）时，AI/Google 回落到默认代理而不是随便取首个成员
     if (g.def === "us" && !def) {
       def = "默认代理";
-      log(`⚠️ 订阅中没有美国节点：「${g.name}」组已降级到「默认代理」。AI 类服务对出口地区敏感，请检查订阅。`);
+      // provider 模式已在上方统一提示，不逐组刷警告
+      if (!providerMode) log(`⚠️ 订阅中没有美国节点：「${g.name}」组已降级到「默认代理」。AI 类服务对出口地区敏感，请检查订阅。`);
     }
     // 默认走「国内直连」的组才有直连成员
     const baseProxies = g.def === "国内直连" ? directSvcList : proxySvcList;
-    // fallback 组的成员顺序即故障转移顺序：把最可靠的放最前
+    // fallback 组的成员顺序即故障转移顺序：把最可靠的放最前。
+    // provider 模式：美国是否存在未知，不能把 美国-自动选择 放首位（空地区 → REJECT，
+    // 而 mihomo 把 REJECT 视为 alive，fallback 会卡在 REJECT 不降级 —— 1.19.29 实测）。
+    // 改用 select 型 AI：静态默认「默认代理」（首位是兜底自动选择，永不空），
+    // 成员保留「美国」（select 组），用户可手动钉死美国（默认代理选美国时 AI 也随之）。
     let proxies = isFallback
-      ? [usAutoName || usName || FALLBACK_GROUP_NAME, usName, FALLBACK_GROUP_NAME].filter(Boolean)
+      ? (providerMode
+        ? [...baseProxies]
+        : [usAutoName || usName || FALLBACK_GROUP_NAME, usName, FALLBACK_GROUP_NAME].filter(Boolean))
       : [...baseProxies];
     proxies = [...new Set(proxies)];
-    if (addAllNodes) proxies = [...new Set([...proxies, ...allProxyNames])];
+    // 代理集合模式下节点名不可见：用 include-all 等价实现「所有节点可选」，
+    // 并用 exclude-type: DIRECT 避开注入的直连代理（否则 DIRECT 恒 alive 会被选走），
+    // exclude-filter 同步挡掉硬噪音节点（与地区组/兜底组同一口径）。
+    const providerAll = addAllNodes && providerMode
+      ? { "include-all": true, "exclude-type": "DIRECT", "exclude-filter": PROVIDER_EXCLUDE_HARD_NOISE }
+      : null;
+    if (addAllNodes && !providerMode) proxies = [...new Set([...proxies, ...allProxyNames])];
     // 兜底断言：default-selected 必须是真实成员
     if (def && !proxies.includes(def)) def = proxies[0];
+    const asFallback = isFallback && !providerMode;
     services.push({
       name: g.name,
-      ...(isFallback
+      ...(asFallback
         // fallback：沿用统一基线，但默认出口由成员顺序决定，不用 default-selected
         ? { ...FALLBACK_BASE, hidden: false, "empty-fallback": "REJECT" }
         : { type: "select", ...SELECT_BASE_OPTION, ...(def ? { "default-selected": def } : {}) }),
+      ...(providerAll || {}),
       proxies,
       icon: g.icon,
     });
@@ -674,7 +792,11 @@ function buildProxyGroups(allProxyNames, log = () => {}) {
     {
       name: FALLBACK_GROUP_NAME,
       ...FALLBACK_BASE,
-      proxies: allProxyNames,
+      // 代理集合模式：节点名不可见，include-all 交给内核；FALLBACK_BASE 已带 exclude-type: DIRECT。
+      // 硬噪音节点（剩余流量/套餐到期）必须同时排除，否则可能被选作真实出口。
+      ...(providerMode
+        ? { "include-all": true, "exclude-filter": PROVIDER_EXCLUDE_HARD_NOISE }
+        : { proxies: allProxyNames }),
     },
   ];
 
@@ -792,9 +914,12 @@ function buildRules(serviceRules) {
 // 表现为"服务器不可用"，与测速 URL 是否可达无关。多数订阅源不带这个字段。
 // 社区与内核维护者共识（mihomo #2543）：至少要保证一条「可直连且能应答」的解析器始终可用，
 // 因此这里同时给 DoH 与明文 UDP，并保留 system 作为最后兜底。
+// ⚠️ Clash 客户端里 DNS 属于「受管理 / 有限制」字段：连接期间 DNS 恒开，
+//    写 dns.enable: false 不会关闭（clash.md 配置参考）。因此不再用 enable === true 做守卫：
+//    旧守卫会让没有写 dns.enable 的 Clash 配置整段补丁失效。
+//    对其他客户端而言，dns 未启用时这两个字段本身就是惰性的，不会产生副作用。
 function buildProxyServerDnsPatch(clientDns) {
   const base = { ...(clientDns || {}) };
-  if (base.enable !== true) return null; // DNS 未启用时该字段无效，交由 OVERRIDE_DNS 处理
 
   // 订阅/客户端已自带解析器时，不再整块替换，而是【追加兜底】。
   // 背景（2026-10-22 实测）：FlClash 订阅自带
@@ -901,6 +1026,11 @@ function buildDnsAndHosts() {
 }
 
 // 备用高级 TUN 配置（仅在 OPTIONS.OVERRIDE_TUN = true 时启用）
+// ⚠️ Clash（Apple 版）把 TUN 列为「受管理 / 有限制」：best-practice 明确「不用写 TUN 和控制器」，
+//    tun.enable: false 关不掉隧道，tun.stack 自 1.0.16 起不生效（三端只剩一种协议栈），
+//    auto-redirect 在 Apple 平台不适用，endpoint-independent-nat / gso 不支持。
+//    因此默认 OVERRIDE_TUN = false；本函数只在无 UI 的 CLI/网关场景手动开启，
+//    在 Clash 上多余的键会被客户端忽略，不会报错。
 function buildTunConfig() {
   return {
     enable: true,
@@ -963,7 +1093,9 @@ function buildSnifferConfig() {
 }
 
 // 节点过滤与归一化管道
-function filterAndNormalizeProxies(proxies) {
+// allowEmpty: 代理集合（proxy-providers）模式下允许 proxies 为空（节点名在内核侧才可见）
+function filterAndNormalizeProxies(proxies, options = {}) {
+  const allowEmpty = !!options.allowEmpty;
   regionMatchCache.clear();
   const validProxies = [];
   const seenNames = new Set();
@@ -1005,6 +1137,7 @@ function filterAndNormalizeProxies(proxies) {
   }
 
   if (validProxies.length === 0) {
+    if (allowEmpty) return [];
     throw new Error("clash.js: 配置文件中未找到任何可用代理节点，请检查订阅源");
   }
 
@@ -1045,25 +1178,62 @@ function main(config) {
     const newConfig = { ...config };
     newConfig["mode"] = "rule";
 
-    // 0. 顶层测量口径：unified-delay 只在客户端未声明时补齐（merge 语义，不覆盖 UI 选择）
+    // 0. 顶层口径（Clash 字段表均为「支持」，只在客户端未声明时补齐，不覆盖已有值）
+    // - unified-delay：Clash 未填写时默认 true，写 false 会保留；这里显式化以便跨客户端一致。
+    // - tcp-concurrent：多个解析地址并发拨号（best-practice 最小模板默认推荐）。
+    // - ipv6：与 dns.ipv6 默认 false 对齐，避免半残 IPv6（Clash Mac 版已无「IP 栈」UI）。
+    // - log-level：warning 日常降噪（排查时临时改 info/debug）。
     if (OPTIONS.ENSURE_UNIFIED_DELAY && newConfig["unified-delay"] === undefined) {
       newConfig["unified-delay"] = true;
     }
+    if (OPTIONS.ENSURE_TCP_CONCURRENT && newConfig["tcp-concurrent"] === undefined) {
+      newConfig["tcp-concurrent"] = true;
+    }
+    if (OPTIONS.ENSURE_IPV6 && newConfig["ipv6"] === undefined) {
+      // 跟随生效的 dns.ipv6：OVERRIDE_DNS=true 时 dns 会被 buildDnsAndHosts（ipv6: false）整体替换；
+      // 否则读客户端声明的 dns.ipv6。避免顶层 ipv6 与 dns.ipv6 相反（半残 IPv6）。
+      const effDns = OPTIONS.OVERRIDE_DNS ? null : (config && config.dns);
+      newConfig["ipv6"] = !!(effDns && effDns.ipv6 === true);
+    }
+    if (OPTIONS.ENSURE_LOG_LEVEL && newConfig["log-level"] === undefined) {
+      newConfig["log-level"] = OPTIONS.ENSURE_LOG_LEVEL;
+    }
+    // profile：Clash 未填写时两者默认 true（best-practice 最小模板也显式写 true）。
+    // store-selected 由 OPTIONS.STORE_SELECTED 控制，其余值原样透传。
+    const profile = { ...(config && config.profile ? config.profile : {}) };
+    if (profile["store-selected"] === undefined) profile["store-selected"] = OPTIONS.STORE_SELECTED;
+    if (profile["store-fake-ip"] === undefined) profile["store-fake-ip"] = true;
+    newConfig["profile"] = profile;
 
     // 1. 节点过滤治理与去重归一化
-    const filteredProxies = filterAndNormalizeProxies(config && config.proxies);
+    // 代理集合（proxy-providers）模式：Clash 等客户端把订阅节点放在「节点来源」里，
+    // 脚本阶段看不到节点名，因此允许 proxies 为空，地区组改用 include-all + filter 交给内核。
+    // 判定条件「存在 proxy-providers」而非「proxies 为空」：
+    //   include-all 会把 inline proxies 和集合节点一起纳入，混合配置也走这套；
+    //   inline 节点仍先过 filterAndNormalizeProxies（去噪/去重/改名）并写入 newConfig.proxies，
+    //   再由内核 filter 分组；代价是混合配置下不再享受 classifyNode 的单归属仲裁与软噪音过滤。
+    const providerNames = config && config["proxy-providers"] && typeof config["proxy-providers"] === "object"
+      ? Object.keys(config["proxy-providers"])
+      : [];
+    const providerMode = providerNames.length > 0;
+    const rawProxies = Array.isArray(config && config.proxies) ? config.proxies : [];
+    const filteredProxies = filterAndNormalizeProxies(rawProxies, { allowEmpty: providerMode });
     const allProxyNames = filteredProxies.map(p => p.name);
-    log(`✨ 有效节点治理完成: ${allProxyNames.length}/${(config.proxies || []).length}`);
+    log(`✨ 有效节点治理完成: ${allProxyNames.length}/${rawProxies.length}` + (providerMode ? `（另有 ${providerNames.length} 个代理集合由内核按 filter 分组）` : ""));
 
     // 2. 构建策略组与规则
-    let { groups: proxyGroups, serviceRules, serviceProviders } = buildProxyGroups(allProxyNames, log);
+    let { groups: proxyGroups, serviceRules, serviceProviders } = buildProxyGroups(allProxyNames, log, { providerMode });
 
     // 3. 空组治理
     // 不再删除空组：clashmi.yml 是静态 YAML，组名集合固定，若这里按需删除，
     // 两份配置的组结构就会漂移。空组成员由各组的 empty-fallback（REJECT）兜住，
     // 内核不会报错，也不会静默直连。
+    // 代理集合模式下带 include-all / use 的组不代表空（成员在运行期才确定），不得当成空组处理。
     // 唯一需要处理的是「引用了空组」的组：把空组成员名剔掉，避免用户选到不可用出口。
-    const emptyGroups = new Set(proxyGroups.filter(g => !g.proxies || g.proxies.length === 0).map(g => g.name));
+    const hasDynamicMembers = (g) => !!g["include-all"] || !!g["include-all-proxies"] || !!g["include-all-providers"]
+      || (Array.isArray(g.use) && g.use.length > 0);
+    const isEmptyGroup = (g) => (!Array.isArray(g.proxies) || g.proxies.length === 0) && !hasDynamicMembers(g);
+    const emptyGroups = new Set(proxyGroups.filter(isEmptyGroup).map(g => g.name));
     if (emptyGroups.size > 0) {
       log(`ℹ️ 空组（已用不会命中的占位成员兜底）: ${[...emptyGroups].join("、")}`);
       for (const g of proxyGroups) {
@@ -1117,12 +1287,16 @@ function main(config) {
       if (config && config.hosts) newConfig["hosts"] = config.hosts;
       // 只补齐节点解析器：不覆盖客户端的 nameserver / fake-ip / nameserver-policy
       if (OPTIONS.OVERRIDE_PROXY_DNS) {
-        const patch = buildProxyServerDnsPatch(config && config.dns);
-        if (patch) {
-          newConfig["dns"] = patch;
+        // Clash 连接期间 DNS 恒开（dns.enable: false 不会关闭），无需也不能用 enable 做守卫
+        const baseDns = config && config.dns;
+        newConfig["dns"] = buildProxyServerDnsPatch(baseDns);
+        if (!baseDns || baseDns.enable === true) {
           log("🔧 已补齐 dns.proxy-server-nameserver（双 DoH + UDP + system 兜底）");
-        } else if (!(config && config.dns && config.dns.enable)) {
-          log("⚠️ 客户端 DNS 未启用（dns.enable != true）：节点域名将走系统解析，波动时易出现 Dial 超时。请在客户端开启 DNS，或把 OVERRIDE_DNS 设为 true。");
+        } else if (baseDns.enable === false) {
+          // Clash 会忽略 enable: false 保持 DNS 开启；其他客户端（mihomo）则 DNS 模块关闭，字段惰性
+          log("ℹ️ 已写入 dns.proxy-server-nameserver；当前 dns.enable=false（Clash 会忽略该值并保持 DNS 开启；其他客户端需在客户端开启 DNS 才生效）");
+        } else {
+          log("🔧 已补齐 dns.proxy-server-nameserver（未写 dns.enable：Clash 连接期间 DNS 恒开；其他客户端需自行开启 DNS 才生效）");
         }
       }
     }

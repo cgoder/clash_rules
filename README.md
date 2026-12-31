@@ -102,10 +102,13 @@ cd clash_rules
 > 不要混用策略名，也不要假设一个文件的修改适用于另一个。
 
 ### 3. 提供节点来源
-仓库不保存订阅链接、token 或节点凭据。节点由客户端或订阅转换流程提供，
-`clash.js` 从传入配置的 `proxies` 中读取并治理。
+仓库不保存订阅链接、token 或节点凭据。节点来源有两种，`clash.js` 都支持：
+- **节点列表（`proxies`）**：逐条归一化、去噪、去重与地区分类
+- **代理集合 / 节点来源（`proxy-providers`）**：脚本阶段节点名不可见，10 个地区组改用
+  `include-all` + `filter` 交给内核分组（空地区由 `empty-fallback: REJECT` 兜住）
 
 ### 4. 导入配置
+- **Clash（Apple 版）**：添加订阅时选「原始配置」规则方案，覆写脚本里引用 `clash.js`
 - **Clash Verge Rev**：导入配置文件（用 `clash.js` 或 `clashmi.yml`）
 - **FlClash / BettBox**：以覆写脚本方式引用 `clash.js`，或用 `flclash.js`
 - **Clash Meta**：使用配置文件路径
@@ -195,7 +198,26 @@ AI 池回答「出口国可从名称判定的节点」。
 ### 🌐 DNS 防污染/防泄漏
 - 默认完全尊重客户端的 DNS 设置（`OPTIONS.OVERRIDE_DNS = false`）
 - 仅补齐 `dns.proxy-server-nameserver` 与 `default-nameserver`，解决「节点域名解析失败 → Dial 超时」
+- 补丁不再依赖 `dns.enable === true`：Clash 连接期间 DNS 恒开（写 `enable: false` 也关不掉），
+  旧守卫会让“没有写 `dns.enable` 的 Clash 配置”整段补丁失效
 - 国内域名走国内 DNS、国外域名走代理 DNS 的完整方案见 `buildDnsAndHosts()`（需手动开启）
+
+### 🍎 Clash（Apple 版）适配
+依据 [clash.md 官方配置参考](https://clash.md/zh/guide/config/)（iOS / macOS / tvOS 三列状态表）：
+- **不写客户端托管字段**：TUN 与 DNS 开关由 Clash 管理——`tun.enable: false` 关不掉隧道，
+  `tun.stack` 自 macOS 1.0.16 起不生效，`dns.enable: false` 不会关闭 DNS；因此
+  `OVERRIDE_TUN` / `OVERRIDE_DNS` 保持 `false`，也不注入端口与控制器；
+  `clashmi.yml` 同步移除了 `tun` 块（ClashMi / Clash Verge 请在客户端 UI 开 TUN），
+  由 `check_config_sync.mjs` 的 `tun-keys` 项防止回退
+- **顶层基线（缺省才补，不覆盖已有值）**：`ipv6: false`（与 `dns.ipv6` 默认 false 对齐）、
+  `tcp-concurrent: true`、`log-level: warning`、`profile.store-selected: true`（由
+  `OPTIONS.STORE_SELECTED` 控制）、`profile.store-fake-ip: true`
+- **代理集合**：支持 `proxy-providers`，无 inline 节点时不再报错退出。地区未知时
+  默认出口与场景默认值不再指向可能为空的地区组：`默认代理`/`手动选择` 首位是
+  `兜底自动选择`，`AI` 变为 `select` 且默认 `默认代理`，但保留 `美国` 成员可手动钉死
+  （否则订阅读序走香港，OpenAI/Claude 会被拒）
+- **不改客户端约定**：`unified-delay` Clash 默认即 true，仍按“未声明才补”处理；
+  规则集（MRS）不写 `path`，由客户端管理缓存
 
 ### 🔧 自动过滤无效节点
 自动排除订阅中的信息行：

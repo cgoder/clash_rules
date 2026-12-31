@@ -6,8 +6,11 @@
 //     因此所有地区组用 include-all + filter 复刻 clash.js 的 classifyNode 行为。
 //  2. 组名、规则顺序、规则集命名、健康检查参数全部取自 clash.js 的常量，
 //     保证两份配置的路由语义一致。
-//  3. TUN / DNS / sniffer / 端口等「客户端自管」项无法从 clash.js 继承
-//     （clash.js 默认不接管这些），保留 standalone 必需的本机设置。
+//  3. 端口 / DNS / sniffer 等「客户端自管」项无法从 clash.js 继承
+//     （clash.js 默认不接管这些），保留 standalone 必需的本机设置；
+//     TUN 不写：按 clash.md 最佳实践交由客户端管理（Clash 里 tun.enable: false
+//     关不掉隧道、tun.stack 自 macOS 1.0.16 起不生效），ClashMi / Clash Verge
+//     用户在客户端 UI 自行打开 TUN。
 
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -15,16 +18,18 @@ import vm from 'node:vm';
 const src = fs.readFileSync(new URL('../clash.js', import.meta.url), 'utf8');
 const sb = { console: { log() {} } };
 vm.createContext(sb);
-new vm.Script(src + '\n;__a={main,GROUP_BASE_OPTION,SELECT_BASE_OPTION,UT_BASE,FALLBACK_BASE,DIRECT_PROXIES,ICON,REGION_DEFINITIONS,SERVICE_CONFIGS,BASE_RULE_PROVIDERS};')
+new vm.Script(src + '\n;__a={main,GROUP_BASE_OPTION,SELECT_BASE_OPTION,UT_BASE,FALLBACK_BASE,DIRECT_PROXIES,ICON,REGION_DEFINITIONS,SERVICE_CONFIGS,BASE_RULE_PROVIDERS,INVALID_PROXY_RE};')
   .runInContext(sb);
 const A = sb.__a;
 
-// 用一份合成订阅跑 main()，取得与 clash.js 完全相同的组/规则/规则集骨架
-const mk = n => ({ name: n, type: 'ss', server: 'a.example.com', port: 443, cipher: 'aes-128-gcm', password: 'x' });
+// 用代理集合模式探针跑 main()：静态 YAML 总是生成 10 个地区组、节点由客户端注入，
+// 与 proxy-providers 模式（地区未知）同构，所以组/默认值/成员顺序取自它才是同语义。
 const probe = A.main({
-  proxies: [mk('香港 01'), mk('日本 01'), mk('美国 01')],
-  'proxy-groups': [], rules: [],
+  'proxy-providers': { Sub: { type: 'http', url: 'https://example.com/sub.yaml' } },
+  proxies: [], 'proxy-groups': [], rules: [],
 });
+// 硬噪音排除正则（与 clash.js 代理集合组一致）
+const HARD_NOISE = A.INVALID_PROXY_RE.source;
 
 // ---------- 地区 filter 正则 ----------
 // clash.js 的 classifyNode 是「单一归属」：国旗 > 无歧义国家码 > 定义顺序。
@@ -86,24 +91,11 @@ P('external-controller: 127.0.0.1:9090');
 P('secret: ""');
 P('external-ui-url: https://v4.gh-proxy.org/https://github.com/Zephyruso/zashboard/releases/latest/download/dist-no-fonts.zip');
 P('');
-P('# TUN');
-P('tun:');
-P('  enable: true');
-P('  stack: gvisor');
-P('  mtu: 1300');
-P("  dns-hijack: ['any:53', 'tcp://any:53']");
-P('  auto-detect-interface: true');
-P('  auto-route: true');
-P('  auto-redirect: true');
-P('  strict-route: false');
-P('  endpoint-independent-nat: true');
-P('  route-exclude-address:      # 注意：键名是 route-exclude-address，不是 route-exclude-cidr');
-P('    - 192.168.0.0/16');
-P('    - 172.16.0.0/12');
-P('    - 100.64.0.0/10');
-P('    - 169.254.0.0/16');
-P('    - fc00::/7');
-P('    - fe80::/10');
+P('# TUN：不写（交由客户端托管，见 clash.md 最佳实践）');
+P('#   Clash（Apple 版）：TUN 由 App 开关控制，配置里的 tun.enable: false 关不掉隧道，');
+P('#     tun.stack 自 macOS 1.0.16 起不生效，写了只会造成“配置在管 TUN”的误解。');
+P('#   ClashMi / Clash Verge：请在客户端 UI 打开 TUN（本文件不再硬编码 enable: true）。');
+P('#   纯 CLI / 网关（mihomo -f）：本文件只有 mixed-port: 7893，透明代理需自行补 tun: 块。');
 P('');
 P('# 嗅探');
 P('sniffer:');
@@ -211,13 +203,14 @@ P('');
 P('  - name: 手动选择');
 P('    type: select');
 const regionNames = A.REGION_DEFINITIONS.map(r => r.name);
-P(`    proxies: [${[...regionNames, '其他节点'].join(', ')}]`);
+// 兜底自动选择排首位：注入的节点缺香港时，如果 proxies[0] 是空地区组，整条默认链路会落到 REJECT
+P(`    proxies: [兜底自动选择, ${[...regionNames, '其他节点'].join(', ')}]`);
 emitSelectBase();
 P('    icon: \'' + A.ICON.Manual + '\'');
 P('');
 P('  - name: 默认代理');
 P('    type: select');
-P(`    proxies: [${[...regionNames, '其他节点', '兜底自动选择'].join(', ')}]`);
+P(`    proxies: [兜底自动选择, ${[...regionNames, '其他节点'].join(', ')}]`);
 emitSelectBase();
 P('    icon: \'' + A.ICON.Proxy + '\'');
 P('');
@@ -236,6 +229,7 @@ for (const r of A.REGION_DEFINITIONS) {
   P('    exclude-type: DIRECT');
   P('    include-all: true');
   P(`    filter: ${q(f)}`);
+  P(`    exclude-filter: ${q(HARD_NOISE)}`);
   P('    hidden: true');
   P(`    icon: '${r.icon}'`);
   P('');
@@ -244,6 +238,7 @@ for (const r of A.REGION_DEFINITIONS) {
   P(`    proxies: [${r.name}-自动选择, 兜底自动选择]`);
   P(`    include-all: true`);
   P(`    filter: ${q(f)}`);
+  P(`    exclude-filter: ${q(HARD_NOISE)}`);
   P('    exclude-type: DIRECT');
   emitSelectBase();
   P(`    icon: '${r.icon}'`);
@@ -254,6 +249,7 @@ P('  - name: 其他节点');
 P('    type: select');
 P(`    include-all: true`);
 P(`    filter: ${q(OTHER_FILTER)}`);
+P(`    exclude-filter: ${q(HARD_NOISE)}`);
 P('    exclude-type: DIRECT');
 emitSelectBase();
 P('    icon: \'' + A.ICON.Other + '\'');
@@ -304,6 +300,7 @@ P(`    max-failed-times: ${F['max-failed-times']}`);
 P(`    empty-fallback: ${F['empty-fallback']}`);
 P('    exclude-type: DIRECT');
 P('    include-all: true');
+P(`    exclude-filter: ${q(HARD_NOISE)}`);
 P('    hidden: true');
 P('');
 P('# ============================================================');

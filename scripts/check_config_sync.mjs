@@ -25,6 +25,13 @@ const mk = n => ({ name: n, type: 'ss', server: 'a.example.com', port: 443, ciph
 // 合成订阅覆盖全部地区，让 clash.js 建出完整组集合
 const probeNames = ['香港 01', '日本 01', '台湾 01', '新加坡 01', '美国 01', '韩国 01', '英国 01', '德国 01', '法国 01', '澳大利亚 01'];
 const js = A.main({ proxies: probeNames.map(mk), 'proxy-groups': [], rules: [] });
+// 代理集合（proxy-providers）模式：Clash 等客户端把订阅节点放在「节点来源」里，
+// 脚本阶段看不到节点名，产物必须与 clashmi.yml 的静态结构一致（组名 / 类型 / 默认值 / 规则）。
+const jsProv = A.main({
+  'proxy-providers': { Sub: { type: 'http', url: 'https://example.com/sub.yaml' } },
+  proxies: [], 'proxy-groups': [], rules: [],
+});
+const jsProvGroups = jsProv['proxy-groups'];
 
 // ---------- 载入 clashmi.yml ----------
 // 用 python3 -c 解析（PyYAML 通常已随系统/开发环境安装）；失败则静默跳过 YAML 侧比对
@@ -56,23 +63,79 @@ const ymlNames = ymlGroups.map(g => g.name);
 eq('groups', '策略组名称集合与顺序一致', jsNames, ymlNames);
 
 // 2. 组类型
-const jsTypes = Object.fromEntries(jsGroups.map(g => [g.name, g.type]));
+// 显式模式与代理集合模式唯一有意差异：AI 组在代理集合模式下是 select（默认「默认代理」，可手动钉美国），
+// 因为地区未知时把 美国-自动选择 作 fallback 首位会卡在 REJECT（mihomo 把 REJECT 当 alive）。
+// 静态 YAML 与代理集合模式同构，所以类型/健康检查以代理集合模式对齐。
 const ymlTypes = Object.fromEntries(ymlGroups.map(g => [g.name, g.type]));
-eq('types', '策略组类型一致', jsTypes, ymlTypes);
+eq('types', '策略组类型一致（代理集合/静态同构）',
+  Object.fromEntries(jsProvGroups.map(g => [g.name, g.type])), ymlTypes);
 
 // 3. 默认出口
-const jsDef = Object.fromEntries(jsGroups.filter(g => g['default-selected']).map(g => [g.name, g['default-selected']]));
+// 静态 YAML 与代理集合模式同构（地区恒定 10 个、节点运行时注入、是否真有某地区节点未知），
+// 因此默认值以代理集合模式产物对齐：显式模式的「AI/Google 默认美国」在未知地区时
+// 会落到空地区组 → REJECT（mihomo 把 REJECT 当合法出口，fallback 不会降级）。
+const jsProvDef = Object.fromEntries(jsProvGroups.filter(g => g['default-selected']).map(g => [g.name, g['default-selected']]));
 const ymlDef = Object.fromEntries(ymlGroups.filter(g => g['default-selected']).map(g => [g.name, g['default-selected']]));
-eq('defaults', 'default-selected 一致', jsDef, ymlDef);
+eq('defaults', 'default-selected 一致（代理集合/静态同构）', jsProvDef, ymlDef);
+
+// 3b. 默认出口必须是真实成员（mihomo 会静默回落 proxies[0]）
+{
+  const bad = [];
+  for (const [label, arr] of [['clash.js(显式)', jsGroups], ['clash.js(代理集合)', jsProvGroups], ['clashmi.yml', ymlGroups]]) {
+    for (const g of arr) {
+      const d = g['default-selected'];
+      if (d && !(Array.isArray(g.proxies) && g.proxies.includes(d))) bad.push(`${label}:${g.name}→${d}`);
+    }
+  }
+  bad.length
+    ? fail('default-member', 'default-selected 必须是真实成员', bad)
+    : results.push({ id: 'default-member', title: 'default-selected 均为真实成员', ok: true, a: 'ok', b: null });
+}
 
 // 4. 健康检查参数
 const pick = (g, keys) => Object.fromEntries(keys.map(k => [k, g[k]]));
 const HC = ['url', 'timeout', 'interval', 'tolerance', 'lazy', 'max-failed-times', 'empty-fallback', 'exclude-type', 'hidden'];
 const hcOf = arr => Object.fromEntries(arr.map(g => [g.name, pick(g, HC)]));
-eq('healthcheck', '健康检查参数一致', hcOf(jsGroups), hcOf(ymlGroups));
+eq('healthcheck', '健康检查参数一致（代理集合/静态同构）', hcOf(jsProvGroups), hcOf(ymlGroups));
+// 4b. 显式模式与代理集合模式除 AI 型别/默认值外不得漂移
+{
+  const withoutAi = obj => Object.fromEntries(Object.entries(obj).filter(([n]) => n !== 'AI'));
+  eq('healthcheck-explicit', '显式模式健康检查参数与代理集合模式一致（AI 除外）',
+    withoutAi(hcOf(jsGroups)), withoutAi(hcOf(ymlGroups)));
+  // 除有意差异（AI 型别；AI/Google 的 us 默认值——显式模式美国优先，地区未知模式退回默认代理）
+  const excludeNames = new Set(['AI', 'Google']);
+  const without = obj => Object.fromEntries(Object.entries(obj).filter(([n]) => !excludeNames.has(n)));
+  const typeMap = arr => Object.fromEntries(arr.map(g => [g.name, g.type]));
+  const defMap = arr => Object.fromEntries(arr.filter(g => g['default-selected']).map(g => [g.name, g['default-selected']]));
+  eq('explicit-parity', '显式模式类型/默认值除 AI/Google 外与代理集合模式一致',
+    without(typeMap(jsGroups)), without(typeMap(jsProvGroups)));
+  eq('explicit-parity-def', '显式模式默认值除 AI/Google 外与代理集合模式一致',
+    without(defMap(jsGroups)), without(defMap(jsProvGroups)));
+}
 
 // 5. 规则：顺序与目标
 eq('rules', '规则列表一致（含顺序）', js.rules, yml['rules']);
+
+// 5b. 代理集合模式（Clash「节点来源」）：产物骨架必须与静态 YAML 一致
+eq('prov-groups', '代理集合模式：策略组名称与顺序一致', jsProvGroups.map(g => g.name), ymlNames);
+eq('prov-types', '代理集合模式：策略组类型一致',
+  Object.fromEntries(jsProvGroups.map(g => [g.name, g.type])), ymlTypes);
+eq('prov-healthcheck', '代理集合模式：健康检查参数一致', hcOf(jsProvGroups), hcOf(ymlGroups));
+eq('prov-rules', '代理集合模式：规则列表一致', jsProv.rules, yml['rules']);
+// 5c. 动态成员（include-all / filter / exclude-filter / proxies）：两边必须逐组一致，
+// 否则「脚本过滤了噪音、静态 YAML 没过滤」这类漂移会被前面的检查漏掉。
+const dynOf = g => ({
+  includeAll: !!g['include-all'],
+  filter: g.filter ?? null,
+  excludeFilter: g['exclude-filter'] ?? null,
+  excludeType: g['exclude-type'] ?? null,
+  hidden: !!g.hidden,
+  emptyFallback: g['empty-fallback'] ?? null,
+  proxies: Array.isArray(g.proxies) ? g.proxies : null,
+});
+eq('prov-dynamic', '代理集合模式：include-all/filter/exclude-filter/成员列表一致',
+  Object.fromEntries(jsProvGroups.map(g => [g.name, dynOf(g)])),
+  Object.fromEntries(ymlGroups.map(g => [g.name, dynOf(g)])));
 
 // 6. 规则集：名称与 URL
 const stripDefaults = p => ({ behavior: p.behavior, format: p.format, url: p.url });
@@ -165,7 +228,14 @@ try {
 } catch (e) {
   fail('tun-keys', 'clash.js: buildTunConfig() 不可用', String(e.message));
 }
-checkTunKeys('clashmi.yml', yml.tun);
+// clashmi.yml 不写 tun：TUN 开关由客户端托管（clash.md 最佳实践：
+// Clash 里 tun.enable: false 关不掉隧道、tun.stack 自 macOS 1.0.16 起不生效）。
+// 若此处重新出现 tun 块，说明有人回退了该约束。
+if (yml.tun === undefined) {
+  results.push({ id: 'tun-keys', title: 'clashmi.yml: 不写 tun（TUN 交由客户端托管）', ok: true, a: 'ok', b: null });
+} else {
+  fail('tun-keys', 'clashmi.yml: 不应再写 tun 块（TUN 交由客户端托管）', yml.tun);
+}
 
 // 13. DNS 键名：default-nameserver 必须为 IP（官方文档要求）
 for (const [label, dns] of [['clash.js', null], ['clashmi.yml', yml.dns]]) {

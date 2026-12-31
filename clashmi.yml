@@ -31,24 +31,11 @@ external-controller: 127.0.0.1:9090
 secret: ""
 external-ui-url: https://v4.gh-proxy.org/https://github.com/Zephyruso/zashboard/releases/latest/download/dist-no-fonts.zip
 
-# TUN
-tun:
-  enable: true
-  stack: gvisor
-  mtu: 1300
-  dns-hijack: ['any:53', 'tcp://any:53']
-  auto-detect-interface: true
-  auto-route: true
-  auto-redirect: true
-  strict-route: false
-  endpoint-independent-nat: true
-  route-exclude-address:      # 注意：键名是 route-exclude-address，不是 route-exclude-cidr
-    - 192.168.0.0/16
-    - 172.16.0.0/12
-    - 100.64.0.0/10
-    - 169.254.0.0/16
-    - fc00::/7
-    - fe80::/10
+# TUN：不写（交由客户端托管，见 clash.md 最佳实践）
+#   Clash（Apple 版）：TUN 由 App 开关控制，配置里的 tun.enable: false 关不掉隧道，
+#     tun.stack 自 macOS 1.0.16 起不生效，写了只会造成“配置在管 TUN”的误解。
+#   ClashMi / Clash Verge：请在客户端 UI 打开 TUN（本文件不再硬编码 enable: true）。
+#   纯 CLI / 网关（mihomo -f）：本文件只有 mixed-port: 7893，透明代理需自行补 tun: 块。
 
 # 嗅探
 sniffer:
@@ -138,7 +125,7 @@ proxy-groups:
   # ---- 顶层全局入口（clash.js 会显式定义 GLOBAL 并指定默认出口）----
   - name: GLOBAL
     type: select
-    proxies: [默认代理, 国内直连, 手动选择, 香港-自动选择, 香港, 日本-自动选择, 日本, 美国-自动选择, 美国, 其他节点, AI, YouTube, Google, OneDrive, GitHub, Microsoft, Apple, 漏网之鱼, 兜底自动选择]
+    proxies: [默认代理, 国内直连, 手动选择, 香港-自动选择, 香港, 日本-自动选择, 日本, 台湾-自动选择, 台湾, 新加坡-自动选择, 新加坡, 美国-自动选择, 美国, 韩国-自动选择, 韩国, 英国-自动选择, 英国, 德国-自动选择, 德国, 法国-自动选择, 法国, 澳大利亚-自动选择, 澳大利亚, 其他节点, AI, YouTube, Google, OneDrive, GitHub, Microsoft, Apple, 漏网之鱼, 兜底自动选择]
     url: 'https://www.gstatic.com/generate_204'
     timeout: 8000
     empty-fallback: 'REJECT'
@@ -157,7 +144,7 @@ proxy-groups:
 
   - name: 手动选择
     type: select
-    proxies: [香港, 日本, 台湾, 新加坡, 美国, 韩国, 英国, 德国, 法国, 澳大利亚, 其他节点]
+    proxies: [兜底自动选择, 香港, 日本, 台湾, 新加坡, 美国, 韩国, 英国, 德国, 法国, 澳大利亚, 其他节点]
     url: 'https://www.gstatic.com/generate_204'
     timeout: 8000
     empty-fallback: 'REJECT'
@@ -165,7 +152,7 @@ proxy-groups:
 
   - name: 默认代理
     type: select
-    proxies: [香港, 日本, 台湾, 新加坡, 美国, 韩国, 英国, 德国, 法国, 澳大利亚, 其他节点, 兜底自动选择]
+    proxies: [兜底自动选择, 香港, 日本, 台湾, 新加坡, 美国, 韩国, 英国, 德国, 法国, 澳大利亚, 其他节点]
     url: 'https://www.gstatic.com/generate_204'
     timeout: 8000
     empty-fallback: 'REJECT'
@@ -184,6 +171,7 @@ proxy-groups:
     exclude-type: DIRECT
     include-all: true
     filter: '^(?i)(?!(?:🇯🇵|🇹🇼|🇸🇬|🇺🇸|🇰🇷|🇬🇧|🇩🇪|🇫🇷|🇦🇺))(?=.*(香港|🇭🇰|(?<![A-Za-z])(?:HK|HKG)(?![A-Za-z])|hong\s*kong)).*$'
+    exclude-filter: '剩余流量|距离下次重置|套餐到期|去除.*线路|跳转域名|请勿连接'
     hidden: true
     icon: 'https://v4.gh-proxy.org/https://raw.githubusercontent.com/cgoder/clash_rules/main/icons/HK.png'
 
@@ -192,6 +180,7 @@ proxy-groups:
     proxies: [香港-自动选择, 兜底自动选择]
     include-all: true
     filter: '^(?i)(?!(?:🇯🇵|🇹🇼|🇸🇬|🇺🇸|🇰🇷|🇬🇧|🇩🇪|🇫🇷|🇦🇺))(?=.*(香港|🇭🇰|(?<![A-Za-z])(?:HK|HKG)(?![A-Za-z])|hong\s*kong)).*$'
+    exclude-filter: '剩余流量|距离下次重置|套餐到期|去除.*线路|跳转域名|请勿连接'
     exclude-type: DIRECT
     url: 'https://www.gstatic.com/generate_204'
     timeout: 8000
@@ -210,6 +199,7 @@ proxy-groups:
     exclude-type: DIRECT
     include-all: true
     filter: '^(?i)(?!(?:🇭🇰|🇹🇼|🇸🇬|🇺🇸|🇰🇷|🇬🇧|🇩🇪|🇫🇷|🇦🇺))(?=.*(日本|东京|大阪|京都|🇯🇵|(?<![A-Za-z])(?:JP|JPN|NRT|HND|KIX|NGO)(?![A-Za-z])|japan)).*$'
+    exclude-filter: '剩余流量|距离下次重置|套餐到期|去除.*线路|跳转域名|请勿连接'
     hidden: true
     icon: 'https://v4.gh-proxy.org/https://raw.githubusercontent.com/cgoder/clash_rules/main/icons/JP.png'
 
@@ -218,6 +208,7 @@ proxy-groups:
     proxies: [日本-自动选择, 兜底自动选择]
     include-all: true
     filter: '^(?i)(?!(?:🇭🇰|🇹🇼|🇸🇬|🇺🇸|🇰🇷|🇬🇧|🇩🇪|🇫🇷|🇦🇺))(?=.*(日本|东京|大阪|京都|🇯🇵|(?<![A-Za-z])(?:JP|JPN|NRT|HND|KIX|NGO)(?![A-Za-z])|japan)).*$'
+    exclude-filter: '剩余流量|距离下次重置|套餐到期|去除.*线路|跳转域名|请勿连接'
     exclude-type: DIRECT
     url: 'https://www.gstatic.com/generate_204'
     timeout: 8000
@@ -236,6 +227,7 @@ proxy-groups:
     exclude-type: DIRECT
     include-all: true
     filter: '^(?i)(?!(?:🇭🇰|🇯🇵|🇸🇬|🇺🇸|🇰🇷|🇬🇧|🇩🇪|🇫🇷|🇦🇺))(?=.*(台湾|台灣|台北|高雄|🇹🇼|(?<![A-Za-z])(?:TW|TWN|TPE|KHH)(?![A-Za-z])|taiwan)).*$'
+    exclude-filter: '剩余流量|距离下次重置|套餐到期|去除.*线路|跳转域名|请勿连接'
     hidden: true
     icon: 'https://v4.gh-proxy.org/https://raw.githubusercontent.com/cgoder/clash_rules/main/icons/TW.png'
 
@@ -244,6 +236,7 @@ proxy-groups:
     proxies: [台湾-自动选择, 兜底自动选择]
     include-all: true
     filter: '^(?i)(?!(?:🇭🇰|🇯🇵|🇸🇬|🇺🇸|🇰🇷|🇬🇧|🇩🇪|🇫🇷|🇦🇺))(?=.*(台湾|台灣|台北|高雄|🇹🇼|(?<![A-Za-z])(?:TW|TWN|TPE|KHH)(?![A-Za-z])|taiwan)).*$'
+    exclude-filter: '剩余流量|距离下次重置|套餐到期|去除.*线路|跳转域名|请勿连接'
     exclude-type: DIRECT
     url: 'https://www.gstatic.com/generate_204'
     timeout: 8000
@@ -262,6 +255,7 @@ proxy-groups:
     exclude-type: DIRECT
     include-all: true
     filter: '^(?i)(?!(?:🇭🇰|🇯🇵|🇹🇼|🇺🇸|🇰🇷|🇬🇧|🇩🇪|🇫🇷|🇦🇺))(?=.*(新加坡|狮城|🇸🇬|(?<![A-Za-z])(?:SG|SGP|SIN)(?![A-Za-z])|singapore)).*$'
+    exclude-filter: '剩余流量|距离下次重置|套餐到期|去除.*线路|跳转域名|请勿连接'
     hidden: true
     icon: 'https://v4.gh-proxy.org/https://raw.githubusercontent.com/cgoder/clash_rules/main/icons/SG.png'
 
@@ -270,6 +264,7 @@ proxy-groups:
     proxies: [新加坡-自动选择, 兜底自动选择]
     include-all: true
     filter: '^(?i)(?!(?:🇭🇰|🇯🇵|🇹🇼|🇺🇸|🇰🇷|🇬🇧|🇩🇪|🇫🇷|🇦🇺))(?=.*(新加坡|狮城|🇸🇬|(?<![A-Za-z])(?:SG|SGP|SIN)(?![A-Za-z])|singapore)).*$'
+    exclude-filter: '剩余流量|距离下次重置|套餐到期|去除.*线路|跳转域名|请勿连接'
     exclude-type: DIRECT
     url: 'https://www.gstatic.com/generate_204'
     timeout: 8000
@@ -288,6 +283,7 @@ proxy-groups:
     exclude-type: DIRECT
     include-all: true
     filter: '^(?i)(?!(?:🇭🇰|🇯🇵|🇹🇼|🇸🇬|🇰🇷|🇬🇧|🇩🇪|🇫🇷|🇦🇺))(?=.*(美国|美國|纽约|洛杉矶|旧金山|芝加哥|西雅图|硅谷|波士顿|华盛顿|🇺🇸|(?<![A-Za-z])(?:US|USA|LAX|SJC|SFO|SEA|JFK|ORD|IAD|ATL|DFW)(?![A-Za-z])|america|united\s*states)).*$'
+    exclude-filter: '剩余流量|距离下次重置|套餐到期|去除.*线路|跳转域名|请勿连接'
     hidden: true
     icon: 'https://v4.gh-proxy.org/https://raw.githubusercontent.com/cgoder/clash_rules/main/icons/US.png'
 
@@ -296,6 +292,7 @@ proxy-groups:
     proxies: [美国-自动选择, 兜底自动选择]
     include-all: true
     filter: '^(?i)(?!(?:🇭🇰|🇯🇵|🇹🇼|🇸🇬|🇰🇷|🇬🇧|🇩🇪|🇫🇷|🇦🇺))(?=.*(美国|美國|纽约|洛杉矶|旧金山|芝加哥|西雅图|硅谷|波士顿|华盛顿|🇺🇸|(?<![A-Za-z])(?:US|USA|LAX|SJC|SFO|SEA|JFK|ORD|IAD|ATL|DFW)(?![A-Za-z])|america|united\s*states)).*$'
+    exclude-filter: '剩余流量|距离下次重置|套餐到期|去除.*线路|跳转域名|请勿连接'
     exclude-type: DIRECT
     url: 'https://www.gstatic.com/generate_204'
     timeout: 8000
@@ -314,6 +311,7 @@ proxy-groups:
     exclude-type: DIRECT
     include-all: true
     filter: '^(?i)(?!(?:🇭🇰|🇯🇵|🇹🇼|🇸🇬|🇺🇸|🇬🇧|🇩🇪|🇫🇷|🇦🇺))(?=.*(韩国|韓國|首尔|仁川|🇰🇷|(?<![A-Za-z])(?:KR|KOR|ICN|GMP)(?![A-Za-z])|korea|seoul)).*$'
+    exclude-filter: '剩余流量|距离下次重置|套餐到期|去除.*线路|跳转域名|请勿连接'
     hidden: true
     icon: 'https://v4.gh-proxy.org/https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Korea.png'
 
@@ -322,6 +320,7 @@ proxy-groups:
     proxies: [韩国-自动选择, 兜底自动选择]
     include-all: true
     filter: '^(?i)(?!(?:🇭🇰|🇯🇵|🇹🇼|🇸🇬|🇺🇸|🇬🇧|🇩🇪|🇫🇷|🇦🇺))(?=.*(韩国|韓國|首尔|仁川|🇰🇷|(?<![A-Za-z])(?:KR|KOR|ICN|GMP)(?![A-Za-z])|korea|seoul)).*$'
+    exclude-filter: '剩余流量|距离下次重置|套餐到期|去除.*线路|跳转域名|请勿连接'
     exclude-type: DIRECT
     url: 'https://www.gstatic.com/generate_204'
     timeout: 8000
@@ -340,6 +339,7 @@ proxy-groups:
     exclude-type: DIRECT
     include-all: true
     filter: '^(?i)(?!(?:🇭🇰|🇯🇵|🇹🇼|🇸🇬|🇺🇸|🇰🇷|🇩🇪|🇫🇷|🇦🇺))(?=.*(英国|英國|伦敦|曼彻斯特|🇬🇧|(?<![A-Za-z])(?:UK|GB|GBR|LHR|LGW|MAN)(?![A-Za-z])|britain|united\s*kingdom)).*$'
+    exclude-filter: '剩余流量|距离下次重置|套餐到期|去除.*线路|跳转域名|请勿连接'
     hidden: true
     icon: 'https://v4.gh-proxy.org/https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/United_Kingdom.png'
 
@@ -348,6 +348,7 @@ proxy-groups:
     proxies: [英国-自动选择, 兜底自动选择]
     include-all: true
     filter: '^(?i)(?!(?:🇭🇰|🇯🇵|🇹🇼|🇸🇬|🇺🇸|🇰🇷|🇩🇪|🇫🇷|🇦🇺))(?=.*(英国|英國|伦敦|曼彻斯特|🇬🇧|(?<![A-Za-z])(?:UK|GB|GBR|LHR|LGW|MAN)(?![A-Za-z])|britain|united\s*kingdom)).*$'
+    exclude-filter: '剩余流量|距离下次重置|套餐到期|去除.*线路|跳转域名|请勿连接'
     exclude-type: DIRECT
     url: 'https://www.gstatic.com/generate_204'
     timeout: 8000
@@ -366,6 +367,7 @@ proxy-groups:
     exclude-type: DIRECT
     include-all: true
     filter: '^(?i)(?!(?:🇭🇰|🇯🇵|🇹🇼|🇸🇬|🇺🇸|🇰🇷|🇬🇧|🇫🇷|🇦🇺))(?=.*(德国|德國|法兰克福|柏林|慕尼黑|🇩🇪|(?<![A-Za-z])(?:DE|DEU|GER|FRA|MUC|BER)(?![A-Za-z])|germany|deutschland)).*$'
+    exclude-filter: '剩余流量|距离下次重置|套餐到期|去除.*线路|跳转域名|请勿连接'
     hidden: true
     icon: 'https://v4.gh-proxy.org/https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Germany.png'
 
@@ -374,6 +376,7 @@ proxy-groups:
     proxies: [德国-自动选择, 兜底自动选择]
     include-all: true
     filter: '^(?i)(?!(?:🇭🇰|🇯🇵|🇹🇼|🇸🇬|🇺🇸|🇰🇷|🇬🇧|🇫🇷|🇦🇺))(?=.*(德国|德國|法兰克福|柏林|慕尼黑|🇩🇪|(?<![A-Za-z])(?:DE|DEU|GER|FRA|MUC|BER)(?![A-Za-z])|germany|deutschland)).*$'
+    exclude-filter: '剩余流量|距离下次重置|套餐到期|去除.*线路|跳转域名|请勿连接'
     exclude-type: DIRECT
     url: 'https://www.gstatic.com/generate_204'
     timeout: 8000
@@ -392,6 +395,7 @@ proxy-groups:
     exclude-type: DIRECT
     include-all: true
     filter: '^(?i)(?!(?:🇭🇰|🇯🇵|🇹🇼|🇸🇬|🇺🇸|🇰🇷|🇬🇧|🇩🇪|🇦🇺))(?=.*(法国|法國|巴黎|🇫🇷|(?<![A-Za-z])FR(?![A-Za-z])|france)).*$'
+    exclude-filter: '剩余流量|距离下次重置|套餐到期|去除.*线路|跳转域名|请勿连接'
     hidden: true
     icon: 'https://v4.gh-proxy.org/https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/France.png'
 
@@ -400,6 +404,7 @@ proxy-groups:
     proxies: [法国-自动选择, 兜底自动选择]
     include-all: true
     filter: '^(?i)(?!(?:🇭🇰|🇯🇵|🇹🇼|🇸🇬|🇺🇸|🇰🇷|🇬🇧|🇩🇪|🇦🇺))(?=.*(法国|法國|巴黎|🇫🇷|(?<![A-Za-z])FR(?![A-Za-z])|france)).*$'
+    exclude-filter: '剩余流量|距离下次重置|套餐到期|去除.*线路|跳转域名|请勿连接'
     exclude-type: DIRECT
     url: 'https://www.gstatic.com/generate_204'
     timeout: 8000
@@ -418,6 +423,7 @@ proxy-groups:
     exclude-type: DIRECT
     include-all: true
     filter: '^(?i)(?!(?:🇭🇰|🇯🇵|🇹🇼|🇸🇬|🇺🇸|🇰🇷|🇬🇧|🇩🇪|🇫🇷))(?=.*(澳大利亚|澳大利亞|澳洲|悉尼|墨尔本|🇦🇺|(?<![A-Za-z])(?:AU|AUS|SYD|MEL|BNE)(?![A-Za-z])|australia)).*$'
+    exclude-filter: '剩余流量|距离下次重置|套餐到期|去除.*线路|跳转域名|请勿连接'
     hidden: true
     icon: 'https://v4.gh-proxy.org/https://raw.githubusercontent.com/Koolson/Qure/master/IconSet/Color/Australia.png'
 
@@ -426,6 +432,7 @@ proxy-groups:
     proxies: [澳大利亚-自动选择, 兜底自动选择]
     include-all: true
     filter: '^(?i)(?!(?:🇭🇰|🇯🇵|🇹🇼|🇸🇬|🇺🇸|🇰🇷|🇬🇧|🇩🇪|🇫🇷))(?=.*(澳大利亚|澳大利亞|澳洲|悉尼|墨尔本|🇦🇺|(?<![A-Za-z])(?:AU|AUS|SYD|MEL|BNE)(?![A-Za-z])|australia)).*$'
+    exclude-filter: '剩余流量|距离下次重置|套餐到期|去除.*线路|跳转域名|请勿连接'
     exclude-type: DIRECT
     url: 'https://www.gstatic.com/generate_204'
     timeout: 8000
@@ -437,6 +444,7 @@ proxy-groups:
     type: select
     include-all: true
     filter: '^(?i)(?!.*(?:(香港|🇭🇰|(?<![A-Za-z])(?:HK|HKG)(?![A-Za-z])|hong\s*kong)|(日本|东京|大阪|京都|🇯🇵|(?<![A-Za-z])(?:JP|JPN|NRT|HND|KIX|NGO)(?![A-Za-z])|japan)|(台湾|台灣|台北|高雄|🇹🇼|(?<![A-Za-z])(?:TW|TWN|TPE|KHH)(?![A-Za-z])|taiwan)|(新加坡|狮城|🇸🇬|(?<![A-Za-z])(?:SG|SGP|SIN)(?![A-Za-z])|singapore)|(美国|美國|纽约|洛杉矶|旧金山|芝加哥|西雅图|硅谷|波士顿|华盛顿|🇺🇸|(?<![A-Za-z])(?:US|USA|LAX|SJC|SFO|SEA|JFK|ORD|IAD|ATL|DFW)(?![A-Za-z])|america|united\s*states)|(韩国|韓國|首尔|仁川|🇰🇷|(?<![A-Za-z])(?:KR|KOR|ICN|GMP)(?![A-Za-z])|korea|seoul)|(英国|英國|伦敦|曼彻斯特|🇬🇧|(?<![A-Za-z])(?:UK|GB|GBR|LHR|LGW|MAN)(?![A-Za-z])|britain|united\s*kingdom)|(德国|德國|法兰克福|柏林|慕尼黑|🇩🇪|(?<![A-Za-z])(?:DE|DEU|GER|FRA|MUC|BER)(?![A-Za-z])|germany|deutschland)|(法国|法國|巴黎|🇫🇷|(?<![A-Za-z])FR(?![A-Za-z])|france)|(澳大利亚|澳大利亞|澳洲|悉尼|墨尔本|🇦🇺|(?<![A-Za-z])(?:AU|AUS|SYD|MEL|BNE)(?![A-Za-z])|australia))).*$'
+    exclude-filter: '剩余流量|距离下次重置|套餐到期|去除.*线路|跳转域名|请勿连接'
     exclude-type: DIRECT
     url: 'https://www.gstatic.com/generate_204'
     timeout: 8000
@@ -445,16 +453,12 @@ proxy-groups:
 
   # ---- 7 大指定场景组 ----
   - name: AI
-    type: fallback
-    proxies: [美国-自动选择, 美国, 兜底自动选择]
-    interval: 300
-    timeout: 8000
+    type: select
+    proxies: [默认代理, 手动选择, 美国, 兜底自动选择]
     url: 'https://www.gstatic.com/generate_204'
-    lazy: true
-    max-failed-times: 3
-    empty-fallback: REJECT
-    exclude-type: DIRECT
-    hidden: false
+    timeout: 8000
+    empty-fallback: 'REJECT'
+    default-selected: 默认代理
     icon: 'https://v4.gh-proxy.org/https://raw.githubusercontent.com/cgoder/clash_rules/main/icons/ChatGPT.png'
 
   - name: YouTube
@@ -472,7 +476,7 @@ proxy-groups:
     url: 'https://www.gstatic.com/generate_204'
     timeout: 8000
     empty-fallback: 'REJECT'
-    default-selected: 美国
+    default-selected: 默认代理
     icon: 'https://v4.gh-proxy.org/https://raw.githubusercontent.com/cgoder/clash_rules/main/icons/Google.png'
 
   - name: OneDrive
@@ -531,6 +535,7 @@ proxy-groups:
     empty-fallback: REJECT
     exclude-type: DIRECT
     include-all: true
+    exclude-filter: '剩余流量|距离下次重置|套餐到期|去除.*线路|跳转域名|请勿连接'
     hidden: true
 
 # ============================================================
